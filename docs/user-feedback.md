@@ -1,6 +1,6 @@
 # 机型实测与使用反馈
 
-整理自 [GitHub Issues](https://github.com/Eynnzerr/TelemetryCleaner/issues?q=is%3Aissue) 与 [Discussions](https://github.com/Eynnzerr/TelemetryCleaner/discussions) 的社区真机反馈（截至 2026-12-02，涉及 v1.3–v1.6）。表中「—」表示原反馈未提供，欢迎在 [Discussions](https://github.com/Eynnzerr/TelemetryCleaner/discussions) 继续提交新机型实测。
+整理自 [GitHub Issues](https://github.com/Eynnzerr/TelemetryCleaner/issues?q=is%3Aissue) 与 [Discussions](https://github.com/Eynnzerr/TelemetryCleaner/discussions) 的社区真机反馈（截至 2026-12-07，涉及 v1.3–v1.6）。表中「—」表示原反馈未提供，欢迎在 [Discussions](https://github.com/Eynnzerr/TelemetryCleaner/discussions) 继续提交新机型实测。
 
 ## 各厂商实测速览
 
@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | **小米 / REDMI** | 免 Root 可正常卸载运营商三项及小米三项组件 | `com.miui.analytics` 卸载后需等 PMS 异步落盘再重启，部分反馈疑与应用商店联动复活（亦有重启及更新应用后未复活案例）；部分 HyperOS 4 机型无 `SecurityOnetrackService`；v1.5 在 Android 12–15 检出为 0 已于 v1.5.1 修复 |
 | **华为 / 荣耀** | 免 Root 可正常卸载电信、移动三项组件（已覆盖至 MagicOS 11 / Android 17） | 部分机型 `UEInfoCheck` 同包内置联通分支；[华为报告](reports/huawei-telemetry-components.md) · [荣耀三项分析](https://github.com/Eynnzerr/TelemetryCleaner/discussions/55#discussioncomment-19922055) |
-| **OPPO / 一加 / realme** | 运营商三项可免 Root 卸载（部分机型未预装联通组件）；`com.oplus.olc`（v1.6 保留）需主空间 Dhizuku 增强或 Root 卸载，不支持冻结 | **个案风险**：realme 有 1 例卸载移动组件重启后流量变卡（改 Root 停用正常），湖南电信有 1 例卸载 `CTAutoRegist` 约 3 日后无法识别电信卡（恢复并重启后正常，[Discussion #67](https://github.com/Eynnzerr/TelemetryCleaner/discussions/67)）；[OPPO 报告](reports/oppo-telemetry-components.md) · [OLC 保护分析](reports/oplus-olc-protection.md) |
+| **OPPO / 一加 / realme** | 运营商三项可免 Root 卸载（部分机型未预装联通组件）；`com.oplus.olc`（v1.6 正式收录）需主空间 Dhizuku 增强或 Root 卸载，不支持冻结 | **个案风险**：realme 有 1 例卸载移动组件重启后流量变卡（改 Root 停用正常），湖南电信有 1 例卸载 `CTAutoRegist` 约 3 日后无法识别电信卡（恢复并重启后正常，[Discussion #67](https://github.com/Eynnzerr/TelemetryCleaner/discussions/67)）；[OPPO 报告](reports/oppo-telemetry-components.md) · [OLC 保护分析](reports/oplus-olc-protection.md) |
 | **三星（国行）** | One UI 7.0 / 8.5 可免 Root 卸载 `SystemHelper`（支持跨空间） | One UI 9.0 / Android 17 在 v1.3 扫描触发 Watchdog 整机重启的问题**已于 v1.5 修复**（[#5](https://github.com/Eynnzerr/TelemetryCleaner/issues/5)） |
 | **vivo / iQOO** | 联通 `SystemHelper` 可免 Root 卸载；`com.vivo.devicereg` 纯 Shizuku 均被拦截，需 Root 或 v1.6「Dhizuku 增强」（已有免 Root 成功实测） | Root 实测卸载后通话录音正常；v1.6 已有 1 例 Dhizuku 就绪但报 `REQUEST_DELETE_PACKAGES` 异常（[#7 评论](https://github.com/Eynnzerr/TelemetryCleaner/issues/7#issuecomment-7236680867)），另有多例因多用户/分身无法激活 Dhizuku；[vivo 报告](reports/vivo-telemetry-components.md) |
 | **摩托罗拉 / 联想（待内置）** | 暂未内置；社区已提报移动/电信组件 `com.motorola.regservice`，实测免 Root ADB 可停用 | 已附国行提取 APK，待评估是否纳入内置清单（[#59](https://github.com/Eynnzerr/TelemetryCleaner/issues/59)） |
@@ -62,10 +62,12 @@
 | 一加 15T | — | v1.6 · Shizuku + Dhizuku 增强 | 未检出联通 `SystemHelper`；Shizuku 顺利卸载 `CTAutoRegist`、`RegService`；`com.oplus.olc` 纯 Shizuku 无法卸载或冻结，开启 Dhizuku 增强后成功卸载（截图确认 0 个已安装） | [Discussion #62 评论](https://github.com/Eynnzerr/TelemetryCleaner/discussions/62#discussioncomment-19950722) |
 | 一加 Ace 6T（`PLR110`） | ColorOS 16 / Android 16 · `PLR110_16.0.1.306(CN01)` | v1.6 · Shizuku + Dhizuku 增强 | `com.oplus.olc`（`16.0.63`）未启用 Dhizuku 时报 `DELETE_FAILED_INTERNAL_ERROR`，开启 Dhizuku 增强后直接卸载成功 | [Discussion #62](https://github.com/Eynnzerr/TelemetryCleaner/discussions/62) · [成功反馈](https://github.com/Eynnzerr/TelemetryCleaner/discussions/62#discussioncomment-19966550) |
 | realme（未说明型号） | realme UI 7.0 | Shizuku / Root | 联通、电信已卸载；移动 `com.coloros.regservice` 卸载重启后反馈流量变卡（孤例），改用 Root `pm disable-user` 停用后显示「已冻结」且可恢复 | [#21](https://github.com/Eynnzerr/TelemetryCleaner/issues/21) · [停用截图](https://github.com/Eynnzerr/TelemetryCleaner/issues/21#issuecomment-6945151632) · [重启反馈](https://github.com/Eynnzerr/TelemetryCleaner/issues/21#issuecomment-6970161717) |
+| realme GT Neo5 / GT7 Pro | Android 13（GT Neo5）/ Android 15（GT7 Pro） | —（仅扫描对比） | GT Neo5 截图确认检出 `com.oplus.olc`（`V13.3.13`，位于 `/system_ext/app/Olc`，主空间、系统分身、新用户、访客等空间已安装）；同用户称 GT7 Pro 未检出，并认同主要系应用版本差异（`v1.6` 起才在发布版正式收录 OLC）或机型固件预装差异所致 | [Discussion #82](https://github.com/Eynnzerr/TelemetryCleaner/discussions/82) |
 | 欧加真（未说明型号，湖南电信） | — | — | **个案异常**：反馈卸载电信 `com.oppo.ctautoregist` 约 3 日后电信卡无法识别（疑似当地电信白名单失效），恢复该应用并重启后电信号卡恢复正常 | [Discussion #67](https://github.com/Eynnzerr/TelemetryCleaner/discussions/67) |
 
 > 补充：
 > - `com.oplus.olc` 受 `OplusForbidHideOrDisableManager` 限制**不支持冻结**（实测同机可冻结 `CTAutoRegist`、`RegService`，但冻结 `OLC` 后状态不变，[#63](https://github.com/Eynnzerr/TelemetryCleaner/issues/63)）；`com.coloros.regservice` 反编译补充分析见 [Discussion #55 评论](https://github.com/Eynnzerr/TelemetryCleaner/discussions/55#discussioncomment-19922048)。
+> - **关于 `com.oplus.olc` 的检出差异与职责边界**：该包是 ColorOS / realme UI 预置的厂商系统**「日志服务」**（位于 `/system_ext`），并非运营商组件，公开发布版本自 **v1.6** 起才随 Dhizuku 增强通道正式纳入内置清单（v1.5.1 及更早发布版未收录）。双机对比或升级后出现“一台扫到、一台未扫到”通常源于应用版本差异或机型固件预装差异（可在 v1.6+ 复测或用 `adb shell pm list packages | grep olc` 核实）。另需说明，项目目前仅分析了 `com.oplus.olc` 的卸载/停用保护机制，**尚未对其网络上报内容做完整逆向审计**；虽默认获授定位、短信、通话记录等权限，但尚无证据表明其与访问特定网站触发反诈预警存在直接因果关系（[Discussion #82](https://github.com/Eynnzerr/TelemetryCleaner/discussions/82) · [OLC 保护分析](reports/oplus-olc-protection.md)）。
 > - 待评估组件线索：一加 Ace 5 竞速版（ColorOS `17.0.0.1`）提报疑似移动组件 `com.cmcc.dcservice`（已附 `DcSDK` APK，自述卸载后系统功能无影响，[#66](https://github.com/Eynnzerr/TelemetryCleaner/issues/66)）；OPPO A5 5G（`PKQ110_16.0.5.1300(CN01C30P01)`）提报 `com.oplus.mediaturbo` 与 `com.heytap.openid`（自述已冻结，[#72](https://github.com/Eynnzerr/TelemetryCleaner/issues/72)）。
 
 ## 三星（国行）
