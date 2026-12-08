@@ -184,3 +184,18 @@ adb shell su -c 'pm install-existing --user 0 com.oplus.olc'
 ## 设备状态
 
 两次测试结束后，均已将 `com.oplus.olc` 恢复为已安装状态，未对系统设置或用户数据造成破坏。
+
+## 常见疑问（社区反馈补充）
+
+结合社区在 [Discussion #82](https://github.com/Eynnzerr/TelemetryCleaner/discussions/82) 中的真实设备对比与疑问，补充说明如下：
+
+### 1. 为什么部分设备/旧版未扫到，升级或换机后却检出了 `com.oplus.olc`？
+
+- **发布版本差异**：在 Git 标签对应的公开发布版本中，`v1.3`–`v1.5.1` 的 `PackageDirectory.kt` 内置清单均未收录 `com.oplus.olc`；直到 **v1.6**（2026-11-26）集成 Dhizuku 增强通道后，`com.oplus.olc` 才正式随发布版进入 `COLOR_OS` 扫描分组。因此对比两台设备时，若其中一台运行 v1.5.1 或更早版本，就不会扫出 OLC。
+- **固件预装与版本差异**：不同机型、Android / ColorOS / realme UI 版本的系统镜像对 OLC 的预装情况与版本号存在差异。例如社区在 realme GT Neo5（Android 13）截图中检出的 `com.oplus.olc` 版本为 `V13.3.13`（同样位于 `/system_ext/app/Olc`，并在主空间、系统分身、新用户、访客等空间处于已安装状态），而 OPPO PGEM10（ColorOS 16 / Android 16）上为 `16.0.63`。
+- **排查方式**：请先确认对比设备均升级至 **v1.6 及以上版本**后重新扫描；如需确认系统底层是否预装该包，可通过 ADB 执行 `adb shell pm list packages | grep olc` 核实。
+
+### 2. `com.oplus.olc` 拥有较多敏感权限，是否会监测网页访问或触发反诈预警？
+
+- **已审计边界**：真机 `dumpsys package` 显示该组件默认获授定位、联系人、通话记录、短信、相机、录音等运行时权限，但**本文及项目当前仅分析了其系统级卸载与停用保护机制，尚未对其实际网络上报内容、触发条件与通信端点做完整逆向审计**。
+- **与网页反诈预警的关系**：就目前已有分析而言，**没有证据表明访问特定网站后触发反诈预警是由 `com.oplus.olc` 直接导致**。访问站点后短时间触发反诈预警，更常见的成因是运营商/宽带网络侧的域名、IP 或 SNI 监测，以及浏览器或系统自带的安全网址拦截服务，并不取决于本机是否安装或清理 `com.oplus.olc`。更多社区设备反馈见 [机型实测与使用反馈](../user-feedback.md)。
