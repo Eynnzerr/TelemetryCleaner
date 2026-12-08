@@ -50,6 +50,10 @@ internal data class CleanerPreferences(
     val autoCleanupIntervalMinutes: Int = DEFAULT_AUTO_CLEANUP_INTERVAL_MINUTES,
     val dhizukuFallbackEnabled: Boolean = false,
     val privilegeBackend: PrivilegeBackend = PrivilegeBackend.SHIZUKU,
+    val autoConnectRoot: Boolean = true,
+    val autoRefreshAfterManager: Boolean = true,
+    val magiskDisclaimerAccepted: Boolean = false,
+    val showDisclaimerButton: Boolean = true,
     val customPackageNames: Set<String> = emptySet(),
 ) {
     /** Defaults to the current user only until the user explicitly picks a scope. */
@@ -92,6 +96,10 @@ internal class CleanerSettings(
                 } else {
                     PrivilegeBackend.SHIZUKU
                 },
+                autoConnectRoot = saved[AUTO_CONNECT_ROOT] ?: true,
+                autoRefreshAfterManager = saved[AUTO_REFRESH_AFTER_MANAGER] ?: true,
+                magiskDisclaimerAccepted = saved[MAGISK_DISCLAIMER_ACCEPTED] ?: false,
+                showDisclaimerButton = saved[SHOW_DISCLAIMER_BUTTON] ?: true,
                 customPackageNames = saved[CUSTOM_PACKAGES].orEmpty() - PackageDirectory.variants.keys,
             )
         }
@@ -146,6 +154,22 @@ internal class CleanerSettings(
     /** Saves the backend selected by the user. */
     suspend fun setPrivilegeBackend(backend: PrivilegeBackend): Boolean =
         save { it[PRIVILEGE_BACKEND] = backend.name }
+
+    /** Saves whether Root should be connected automatically on cold start. */
+    suspend fun setAutoConnectRoot(enabled: Boolean): Boolean =
+        save { it[AUTO_CONNECT_ROOT] = enabled }
+
+    /** Saves whether returning from the manager screen refreshes the main list on changes. */
+    suspend fun setAutoRefreshAfterManager(enabled: Boolean): Boolean =
+        save { it[AUTO_REFRESH_AFTER_MANAGER] = enabled }
+
+    /** Permanently records that the user accepted the Magisk mount risk disclaimer. */
+    suspend fun setMagiskDisclaimerAccepted(accepted: Boolean): Boolean =
+        save { it[MAGISK_DISCLAIMER_ACCEPTED] = accepted }
+
+    /** Saves whether the disclaimer button is shown on the Magisk mount screen. */
+    suspend fun setShowDisclaimerButton(enabled: Boolean): Boolean =
+        save { it[SHOW_DISCLAIMER_BUTTON] = enabled }
 
     /** Saves a positive interval in whole minutes when automatic cleanup is enabled. */
     suspend fun setAutoCleanupInterval(minutes: Int): Boolean {
@@ -217,6 +241,18 @@ internal class CleanerSettings(
 
         /** The selected authorization method. */
         val PRIVILEGE_BACKEND = stringPreferencesKey("privilege_backend")
+
+        /** Whether Root is connected automatically on cold start. */
+        val AUTO_CONNECT_ROOT = booleanPreferencesKey("auto_connect_root")
+
+        /** Whether returning from the manager refreshes the main list when modules changed. */
+        val AUTO_REFRESH_AFTER_MANAGER = booleanPreferencesKey("auto_refresh_after_manager")
+
+        /** Whether the user permanently accepted the Magisk mount risk disclaimer. */
+        val MAGISK_DISCLAIMER_ACCEPTED = booleanPreferencesKey("magisk_disclaimer_accepted")
+
+        /** Whether the disclaimer button is shown on the Magisk mount screen. */
+        val SHOW_DISCLAIMER_BUTTON = booleanPreferencesKey("show_disclaimer_button")
 
         /** The user's automatic check interval in minutes. */
         val AUTO_CLEANUP_INTERVAL_MINUTES = intPreferencesKey("auto_cleanup_interval_minutes")

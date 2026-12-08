@@ -30,10 +30,15 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
+import com.eynnzerr.telemetrycleaner.data.PackageAction
+import com.eynnzerr.telemetrycleaner.data.PrivilegeBackend
+import com.eynnzerr.telemetrycleaner.data.PrivilegeStatus
+import com.eynnzerr.telemetrycleaner.data.packagemanager.PrivilegeSessionManager
 import com.eynnzerr.telemetrycleaner.data.preferences.CleanerSettings
 import com.eynnzerr.telemetrycleaner.feature.cleaner.CleanerIntent
 import com.eynnzerr.telemetrycleaner.feature.cleaner.CleanerUiEvent
 import com.eynnzerr.telemetrycleaner.feature.cleaner.CleanerViewModel
+import com.eynnzerr.telemetrycleaner.feature.cleaner.MagiskManagerViewModel
 import com.eynnzerr.telemetrycleaner.feature.history.AutoCleanupHistoryViewModel
 import com.eynnzerr.telemetrycleaner.feature.packages.PackageDirectoryEvent
 import com.eynnzerr.telemetrycleaner.feature.packages.PackageDirectoryViewModel
@@ -41,11 +46,14 @@ import com.eynnzerr.telemetrycleaner.feature.settings.SettingsEvent
 import com.eynnzerr.telemetrycleaner.feature.settings.SettingsViewModel
 import com.eynnzerr.telemetrycleaner.service.AutoCleanupService
 import com.eynnzerr.telemetrycleaner.ui.cleaner.CleanerScreen
+import com.eynnzerr.telemetrycleaner.ui.cleaner.MagiskManagerScreen
 import com.eynnzerr.telemetrycleaner.ui.history.AutoCleanupHistoryScreen
 import com.eynnzerr.telemetrycleaner.ui.packages.PackageDirectoryScreen
 import com.eynnzerr.telemetrycleaner.ui.settings.ReleaseCheckDialog
 import com.eynnzerr.telemetrycleaner.ui.settings.SettingsScreen
 import com.eynnzerr.telemetrycleaner.ui.theme.TelemetryCleanerTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.android.ext.android.inject
@@ -71,6 +79,9 @@ internal sealed interface Destination : NavKey {
 
     @Serializable
     data object PackageDirectory : Destination
+
+    @Serializable
+    data object MagiskManager : Destination
 }
 
 /** Slides both pages in the same direction using a shared timing curve. */
@@ -85,12 +96,14 @@ private fun AnimatedContentTransitionScope<*>.pageSlide(
 /** Hosts the navigation display and bridges Android platform capabilities (permissions, service, intents). */
 class MainActivity : ComponentActivity() {
     private val cleanerViewModel: CleanerViewModel by viewModel()
+    private val magiskManagerViewModel: MagiskManagerViewModel by viewModel()
     private val directoryViewModel: PackageDirectoryViewModel by viewModel()
     private val settingsViewModel: SettingsViewModel by viewModel()
     private val historyViewModel: AutoCleanupHistoryViewModel by viewModel()
 
     /** Used only to coordinate foreground service startup from lifecycle and permission callbacks. */
     private val settings: CleanerSettings by inject()
+    private val sessionManager: PrivilegeSessionManager by inject()
 
     /** Requests the notification drawer entry when the user turns on auto cleanup. */
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -105,6 +118,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val cleanerState = cleanerViewModel.state.collectAsStateWithLifecycle()
+            val magiskManagerState = magiskManagerViewModel.state.collectAsStateWithLifecycle()
             val settingsState = settingsViewModel.state.collectAsStateWithLifecycle()
             val directoryState = directoryViewModel.state.collectAsStateWithLifecycle()
             val historyState = historyViewModel.history.collectAsStateWithLifecycle()
@@ -144,6 +158,43 @@ class MainActivity : ComponentActivity() {
                                 dhizukuStatus = currentSettings.dhizukuStatus,
                                 onRequestDhizukuPermission = settingsViewModel::requestDhizukuPermission,
                                 onRefreshDhizukuStatus = settingsViewModel::refreshDhizukuStatus,
+                                magiskFrozenCount = magiskManagerState.value.modules.size,
+                                onRefresh = ::refreshMainAndMagisk,
+                                onRemount = { packageName ->
+                                    cleanerViewModel.dispatch(
+                                        CleanerIntent.RequestAction(PackageAction.REMOUNT, packageName)
+                                    )
+                                },
+                                magiskDisclaimerAccepted = settingsState.value.magiskDisclaimerAccepted,
+                                onAcceptDisclaimer = settingsViewModel::acceptMagiskDisclaimer,
+                                showDisclaimerButton = settingsState.value.showDisclaimerButton,
+                                onOpenMagiskManager = {
+                                    lifecycleScope.launch {
+                                        magiskManagerViewModel.snapshotOnEnter()
+                                    }
+                                    magiskManagerViewModel.refresh()
+                                    navigateIfAt(Destination.Cleaner, Destination.MagiskManager)
+                                },
+                            )
+                        }
+                        entry<Destination.MagiskManager> {
+                            MagiskManagerScreen(
+                                state = magiskManagerState.value,
+                                onCancelMount = magiskManagerViewModel::cancelMount,
+                                onRemount = magiskManagerViewModel::remount,
+                                onRefresh = magiskManagerViewModel::refresh,
+                                onBack = {
+                                    lifecycleScope.launch {
+                                        // Short-circuit when disabled so no consume happens and
+                                        // the entry snapshot is kept intact.
+                                        if (settingsState.value.autoRefreshAfterManager &&
+                                            magiskManagerViewModel.consumeStateChanged()
+                                        ) {
+                                            cleanerViewModel.dispatch(CleanerIntent.Refresh)
+                                        }
+                                    }
+                                    goBack()
+                                },
                             )
                         }
                         entry<Destination.Settings> {
@@ -156,6 +207,12 @@ class MainActivity : ComponentActivity() {
                                 onDhizukuFallbackChange = settingsViewModel::setDhizukuFallbackEnabled,
                                 onRequestDhizukuPermission = settingsViewModel::requestDhizukuPermission,
                                 onRefreshDhizukuStatus = settingsViewModel::refreshDhizukuStatus,
+                                autoConnectRoot = currentSettings.autoConnectRoot,
+                                onAutoConnectRootChange = settingsViewModel::setAutoConnectRoot,
+                                autoRefreshAfterManager = currentSettings.autoRefreshAfterManager,
+                                onAutoRefreshAfterManagerChange = settingsViewModel::setAutoRefreshAfterManager,
+                                showDisclaimerButton = currentSettings.showDisclaimerButton,
+                                onShowDisclaimerButtonChange = settingsViewModel::setShowDisclaimerButton,
                                 autoCleanupEnabled = currentSettings.autoCleanupEnabled,
                                 autoCleanupStatus = currentSettings.autoCleanupStatus,
                                 autoCleanupIntervalMinutes = currentSettings.autoCleanupIntervalMinutes,
@@ -220,8 +277,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch { AutoCleanupService.startIfEnabled(this@MainActivity, settings) }
-        cleanerViewModel.dispatch(CleanerIntent.Refresh)
+        refreshMainAndMagisk()
         settingsViewModel.refreshDhizukuStatus()
+    }
+
+    /** Refreshes the main list and the overlay count together so they never drift apart. */
+    private fun refreshMainAndMagisk() {
+        cleanerViewModel.dispatch(CleanerIntent.Refresh)
+        magiskManagerViewModel.refresh()
     }
 
     /** Routes one-shot ViewModel side effects (toasts, foreground service control) to Android APIs. */
@@ -251,6 +314,18 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
+                launch {
+                    // Root connects asynchronously after cold start. Refresh the overlay count
+                    // once it becomes ready, otherwise it stays 0 until the manager is opened.
+                    sessionManager.connection
+                        .map { it.backend to it.status }
+                        .distinctUntilChanged()
+                        .collect { (backend, status) ->
+                            if (backend == PrivilegeBackend.ROOT && status == PrivilegeStatus.READY) {
+                                magiskManagerViewModel.refresh()
+                            }
+                        }
                 }
             }
         }

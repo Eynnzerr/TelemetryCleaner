@@ -23,6 +23,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
@@ -65,6 +66,8 @@ internal fun CleanerTopBar(
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior? = null,
+    magiskFrozenCount: Int = 0,
+    onOpenMagiskManager: () -> Unit = {},
 ) {
     TopAppBar(
         title = {
@@ -87,6 +90,16 @@ internal fun CleanerTopBar(
             }
         },
         actions = {
+            FilledTonalButton(
+                onClick = onOpenMagiskManager,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(
+                    text = stringResource(R.string.magisk_manager_entry, magiskFrozenCount),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+            }
             IconButton(
                 onClick = onRefresh,
                 enabled = activity == CleanerActivity.IDLE,

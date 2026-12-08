@@ -34,6 +34,10 @@ internal class RootPackageExecutor private constructor(
         return if (timeout == null) result else PackageShellResult(-1, timeout)
     }
 
+    /** Runs an arbitrary shell script in the verified root shell, used by the Magisk overlay writer. */
+    fun runShellScript(script: String): PackageShellResult =
+        runCommand(listOf("/system/bin/sh", "-c", script))
+
     /** Retires this session immediately and releases its process and streams in the background. */
     override fun close() {
         synchronized(this) {

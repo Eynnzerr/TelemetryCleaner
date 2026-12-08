@@ -107,6 +107,8 @@ internal fun PrivilegeBackendSettings(
     onDhizukuFallbackChange: (Boolean) -> Unit,
     onRequestDhizukuPermission: () -> Unit,
     onRefreshDhizukuStatus: () -> Unit,
+    autoConnectRoot: Boolean = true,
+    onAutoConnectRootChange: (Boolean) -> Unit = {},
 ) {
     val enabled = state.activity == CleanerActivity.IDLE && state.connection.status != PrivilegeStatus.CONNECTING
     val showDhizuku = state.connection.backend == PrivilegeBackend.SHIZUKU
@@ -185,6 +187,43 @@ internal fun PrivilegeBackendSettings(
                 onRequestPermission = onRequestDhizukuPermission,
                 onRefreshStatus = onRefreshDhizukuStatus,
             )
+        }
+        // Root-specific setting: only shown while the Root backend is selected.
+        if (state.connection.backend == PrivilegeBackend.ROOT) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().toggleable(
+                    value = autoConnectRoot,
+                    onValueChange = onAutoConnectRootChange,
+                    enabled = enabled,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ),
+                shape = RoundedCornerShape(SegmentedListDefaults.OuterCorner),
+                color = segmentedContainerColor(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_auto_connect_root),
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_auto_connect_root_description),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = autoConnectRoot,
+                        onCheckedChange = onAutoConnectRootChange,
+                        enabled = enabled,
+                    )
+                }
+            }
         }
     }
 }
@@ -309,6 +348,91 @@ internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() ->
             verticalArrangement = Arrangement.spacedBy(SegmentedListDefaults.Gap),
             content = content,
         )
+    }
+}
+
+/** Standalone toggle for auto-refreshing the main list after visiting the overlay manager. */
+@Composable
+internal fun AutoRefreshSettings(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    interactionEnabled: Boolean = true,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().toggleable(
+            value = enabled,
+            onValueChange = onEnabledChange,
+            enabled = interactionEnabled,
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+        ),
+        shape = RoundedCornerShape(SegmentedListDefaults.OuterCorner),
+        color = segmentedContainerColor(),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_auto_refresh_after_manager),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                )
+                Text(
+                    text = stringResource(R.string.settings_auto_refresh_after_manager_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
+                enabled = interactionEnabled,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DisclaimerButtonSettings(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    interactionEnabled: Boolean = true,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().toggleable(
+            value = enabled,
+            onValueChange = onEnabledChange,
+            enabled = interactionEnabled,
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+        ),
+        shape = RoundedCornerShape(SegmentedListDefaults.OuterCorner),
+        color = segmentedContainerColor(),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_show_disclaimer),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                )
+                Text(
+                    text = stringResource(R.string.settings_show_disclaimer_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
+                enabled = interactionEnabled,
+            )
+        }
     }
 }
 

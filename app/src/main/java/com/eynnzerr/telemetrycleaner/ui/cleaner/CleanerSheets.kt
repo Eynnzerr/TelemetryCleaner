@@ -3,6 +3,7 @@
 package com.eynnzerr.telemetrycleaner.ui.cleaner
 
 import android.content.ClipData
+import androidx.compose.ui.graphics.Color
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +51,7 @@ import com.eynnzerr.telemetrycleaner.R
 import com.eynnzerr.telemetrycleaner.data.ChangeTarget
 import com.eynnzerr.telemetrycleaner.data.DhizukuStatus
 import com.eynnzerr.telemetrycleaner.data.PackageAction
+import com.eynnzerr.telemetrycleaner.data.PackageState
 import com.eynnzerr.telemetrycleaner.data.ScanSnapshot
 import com.eynnzerr.telemetrycleaner.feature.cleaner.CleanerIntent
 import com.eynnzerr.telemetrycleaner.feature.cleaner.CleanerPanel
@@ -69,6 +71,9 @@ import com.eynnzerr.telemetrycleaner.ui.components.segmentedItemShape
 import com.eynnzerr.telemetrycleaner.ui.packages.PackageDetailsSheetContent
 import kotlinx.coroutines.launch
 
+/** Emerald green for the disclaimer consent action, independent of the app theme. */
+internal val DisclaimerGreen = Color(0xFF00A853)
+
 /** Renders sheet content shared by the modal and static Compose previews. */
 @Composable
 internal fun CleanerSheetContent(
@@ -80,6 +85,9 @@ internal fun CleanerSheetContent(
     dhizukuStatus: DhizukuStatus = DhizukuStatus.MISSING,
     onRequestDhizukuPermission: () -> Unit = {},
     onRefreshDhizukuStatus: () -> Unit = {},
+    magiskDisclaimerAccepted: Boolean = true,
+    onAcceptDisclaimer: () -> Unit = {},
+    showDisclaimerButton: Boolean = true,
 ) {
     val snapshot = state.snapshot
     val dismiss = { onIntent(CleanerIntent.DismissPanel) }
@@ -92,27 +100,50 @@ internal fun CleanerSheetContent(
             showPermissionsInitially = showPermissionsInitially,
         )
         is CleanerPanel.Confirmation -> CleanerSheetLayout(Modifier.verticalScroll(scrollState)) {
+            var showDisclaimerDialog by remember { mutableStateOf(false) }
             val uninstall = panel.action == PackageAction.UNINSTALL
+            // Reuse the scanned package state: NOT_FOUND means the APK is still hidden, so a
+            // remount takes effect immediately; otherwise a reboot is required.
+            val remountApkHidden = panel.targets.firstOrNull()?.packageName?.let { pkg ->
+                snapshot?.packages?.firstOrNull { it.entry.packageName == pkg }
+                    ?.users?.values?.any { it == PackageState.NOT_FOUND }
+            } == true
             val (title, description, button) = when (panel.action) {
                 PackageAction.UNINSTALL -> Triple(R.string.confirm_uninstall, R.string.uninstall_description, R.string.uninstall)
                 PackageAction.DISABLE -> Triple(R.string.freeze_title, R.string.freeze_description, R.string.freeze_action)
+                PackageAction.MAGISK_FREEZE -> Triple(
+                    R.string.magisk_freeze_title,
+                    R.string.magisk_freeze_description,
+                    R.string.magisk_freeze_action,
+                )
                 PackageAction.RESTORE -> Triple(R.string.confirm_restore, R.string.restore_description, R.string.restore)
+                PackageAction.REMOUNT -> Triple(
+                    R.string.magisk_remount,
+                    if (remountApkHidden) R.string.magisk_remount_description_hidden
+                    else R.string.magisk_remount_description_present,
+                    R.string.magisk_remount,
+                )
             }
             val buttonIcon = when (panel.action) {
                 PackageAction.UNINSTALL -> R.drawable.ic_delete
                 PackageAction.DISABLE -> R.drawable.ic_freeze
+                PackageAction.MAGISK_FREEZE -> R.drawable.ic_freeze
                 PackageAction.RESTORE -> R.drawable.ic_restore
+                PackageAction.REMOUNT -> R.drawable.ic_restore
             }
             SheetTitle(title)
-            if (panel.action != PackageAction.RESTORE) {
-                val freezeOnly = panel.action == PackageAction.DISABLE
+            if (panel.action != PackageAction.RESTORE && panel.action != PackageAction.REMOUNT) {
+                val magiskAvailable = state.connection.backend == com.eynnzerr.telemetrycleaner.data.PrivilegeBackend.ROOT
+                val allTargetsEligible = panel.targets.all { t ->
+                    snapshot?.packages?.firstOrNull { it.entry.packageName == t.packageName }?.magiskEligible == true
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                 ) {
                     TonalToggleButton(
-                        checked = !freezeOnly,
-                        onCheckedChange = { if (it) onIntent(CleanerIntent.SetFreezeOnly(false)) },
+                        checked = panel.action == PackageAction.UNINSTALL,
+                        onCheckedChange = { if (it) onIntent(CleanerIntent.SetRemovalAction(PackageAction.UNINSTALL)) },
                         enabled = state.readyForActions,
                         modifier = Modifier.weight(1f),
                         shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
@@ -122,23 +153,43 @@ internal fun CleanerSheetContent(
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.uninstall), maxLines = 1)
                     }
                     TonalToggleButton(
-                        checked = freezeOnly,
-                        onCheckedChange = { if (it) onIntent(CleanerIntent.SetFreezeOnly(true)) },
+                        checked = panel.action == PackageAction.DISABLE,
+                        onCheckedChange = { if (it) onIntent(CleanerIntent.SetRemovalAction(PackageAction.DISABLE)) },
                         enabled = state.readyForActions,
                         modifier = Modifier.weight(1f),
-                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        shapes = if (magiskAvailable) ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        else ButtonGroupDefaults.connectedTrailingButtonShapes(),
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_freeze),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.freeze_only), maxLines = 1)
+                    }
+                    if (magiskAvailable) {
+                        TonalToggleButton(
+                            checked = panel.action == PackageAction.MAGISK_FREEZE,
+                            onCheckedChange = {
+                                if (it) onIntent(CleanerIntent.SetRemovalAction(PackageAction.MAGISK_FREEZE))
+                            },
+                            enabled = state.readyForActions && allTargetsEligible,
+                            modifier = Modifier.weight(1f),
+                            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_freeze),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.magisk_freeze_short), maxLines = 1)
+                        }
                     }
                 }
             }
@@ -167,6 +218,22 @@ internal fun CleanerSheetContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Disclaimer button sits to the left of Cancel. Always shown until accepted;
+                // afterwards controlled by the user setting.
+                if (panel.action == PackageAction.MAGISK_FREEZE &&
+                    (!magiskDisclaimerAccepted || showDisclaimerButton)
+                ) {
+                    TextButton(
+                        onClick = { showDisclaimerDialog = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DisclaimerGreen,
+                            contentColor = Color.Black,
+                        ),
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(R.string.magisk_disclaimer_button))
+                    }
+                }
                 TextButton(onClick = dismiss, shapes = ButtonDefaults.shapes()) {
                     Text(stringResource(R.string.cancel))
                 }
@@ -174,15 +241,52 @@ internal fun CleanerSheetContent(
                     label = button,
                     size = ExpressiveButtonSize.SMALL,
                     leadingIcon = buttonIcon,
-                    enabled = state.readyForActions,
+                    enabled = state.readyForActions &&
+                        (panel.action != PackageAction.MAGISK_FREEZE || magiskDisclaimerAccepted),
                     destructive = uninstall,
                 ) {
                     onIntent(CleanerIntent.ConfirmAction)
                 }
             }
+            if (showDisclaimerDialog) {
+                if (magiskDisclaimerAccepted) {
+                    MagiskDisclaimerReviewDialog(
+                        onConfirm = { showDisclaimerDialog = false },
+                        onDismiss = { showDisclaimerDialog = false },
+                    )
+                } else {
+                    MagiskDisclaimerDialog(
+                        onAgree = {
+                            onAcceptDisclaimer()
+                            showDisclaimerDialog = false
+                        },
+                        onDismiss = { showDisclaimerDialog = false },
+                    )
+                }
+            }
         }
         is CleanerPanel.Results -> CleanerSheetLayout(Modifier.verticalScroll(scrollState)) {
             SheetTitle(R.string.operation_results)
+            val magiskNotice = when {
+                panel.outcomes.any { it.magiskRemountNoReboot && it.success } ->
+                    R.string.magisk_remount_hint_no_reboot
+                panel.outcomes.any { it.magiskRemount && it.success } ->
+                    R.string.magisk_remount_hint
+                panel.outcomes.any { it.magiskRestoreNoReboot && it.success } ->
+                    R.string.magisk_restore_no_reboot_hint
+                panel.outcomes.any { it.magiskRestoreReboot && it.success } ->
+                    R.string.magisk_restore_reboot_hint
+                panel.outcomes.any { it.magiskOverlay && it.success } ->
+                    R.string.magisk_reboot_hint
+                else -> null
+            }
+            if (magiskNotice != null) {
+                Text(
+                    text = stringResource(magiskNotice),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             val denialLogs = panel.outcomes.filterNot { it.success }.mapNotNull { it.denialLog }
             val canCopyDenialLogs = panel.action == PackageAction.UNINSTALL && denialLogs.isNotEmpty()
             val dhizukuNoticeEligible = panel.needsDhizukuNotice(
@@ -228,6 +332,12 @@ internal fun CleanerSheetContent(
                         outcome.success && panel.action == PackageAction.DISABLE -> {
                             val res = if (outcome.hiddenInstead) R.string.status_hidden else R.string.status_disabled
                             stringResource(res) to StatusTone.SECONDARY
+                        }
+                        outcome.success && panel.action == PackageAction.MAGISK_FREEZE -> {
+                            stringResource(R.string.status_magisk_frozen) to StatusTone.SECONDARY
+                        }
+                        outcome.success && panel.action == PackageAction.REMOUNT -> {
+                            stringResource(R.string.magisk_remount) to StatusTone.SECONDARY
                         }
                         outcome.success -> stringResource(R.string.restored_result) to StatusTone.PRIMARY
                         else -> (outcome.failure?.displayMessage() ?: stringResource(R.string.unverified_result)) to StatusTone.ERROR

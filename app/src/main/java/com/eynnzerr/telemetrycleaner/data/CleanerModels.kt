@@ -62,6 +62,47 @@ enum class PackageState {
     UNKNOWN,
 }
 
+/** One installed Magisk overlay module read directly from the filesystem. */
+data class MagiskModuleEntry(
+    val packageName: String,
+    val moduleId: String,
+    val recordedPath: String?,
+    val state: MagiskFreezeState,
+    val detail: String,
+    /** Whether Magisk's `disable` flag is present (mount cancelled, pending reboot). */
+    val disabled: Boolean = false,
+    /** Whether the module is marked for deletion on the next app launch after reboot. */
+    val pendingRemoval: Boolean = false,
+    /** Whether a real .apk file still exists at the recorded path. */
+    val apkExists: Boolean = false,
+)
+
+/**
+ * Verified state of a Magisk overlay module for one package.
+ *
+ * The state is derived from the real filesystem, not from the last write result.
+ */
+enum class MagiskFreezeState {
+    /** No overlay module exists. */
+    NONE,
+    /** Mount cancelled via disable marker; APK still hidden, waiting for reboot. */
+    CANCELLED,
+    /** Module written, path valid, APK still present, device not rebooted yet. */
+    PENDING_REBOOT,
+    /** Module written, path valid, APK hidden, reboot completed. */
+    ACTIVE,
+    /** Module record path does not match the expected standard format. */
+    FAILED_WRONG_PATH,
+    /** Reboot completed but the APK is still present: the overlay did not take effect. */
+    FAILED_NOT_APPLIED,
+    /** Path valid, device not rebooted, but the APK is already gone: unexpected state. */
+    FAILED_APK_ANOMALY,
+    /** The same package was found in more than one APK directory. */
+    FAILED_MULTIPLE_PATHS,
+    /** The live code path could not be resolved to a supported system partition. */
+    FAILED_UNSUPPORTED_PATH,
+}
+
 /** Explains why the package manager could not confirm a scan result. */
 enum class PackageScanIssue { QUERY_FAILED, PERMISSION_DENIED, UNRECOGNIZED_RESPONSE, USER_STATE_MISSING }
 
@@ -108,6 +149,12 @@ data class DetectedPackage(
     val permissions: List<ComponentPermission>? = null,
     val scanIssues: Map<Int, PackageScanIssue> = emptyMap(),
     val userDisabledIds: Set<Int> = emptySet(),
+    /** Verified Magisk overlay state, filled during scan when Root is active. */
+    val magiskState: MagiskFreezeState = MagiskFreezeState.NONE,
+    /** Human-readable diagnostics for a failed Magisk overlay. */
+    val magiskDetail: String? = null,
+    /** Whether the APK path is on a read-only system partition eligible for a Magisk overlay. */
+    val magiskEligible: Boolean = false,
 ) {
     /** Identifies components with enough package data to display an interactive row. */
     fun hasVisibleRecord(): Boolean = systemPath != null || users.values.any {
@@ -136,7 +183,10 @@ data class DetectedPackage(
             state == PackageState.INSTALLED ||
                 state == PackageState.RESTORABLE ||
                 state == PackageState.HIDDEN ||
-                (state == PackageState.DISABLED && userId in userDisabledIds)
+                (state == PackageState.DISABLED && userId in userDisabledIds) ||
+                // A mounted custom package is hidden from PMS, so its state is NOT_FOUND.
+                // Keep it selectable so the user can tick it and restore (remove the module).
+                (magiskState != MagiskFreezeState.NONE && state == PackageState.NOT_FOUND)
         }
 
     /** Resolves actionable spaces for this single package without scanning the whole snapshot. */
@@ -155,9 +205,13 @@ data class DetectedPackage(
                 PackageAction.UNINSTALL -> state.permits(action) &&
                     (includeDisabledForUninstall || (state != PackageState.DISABLED && state != PackageState.HIDDEN))
                 PackageAction.DISABLE -> state.permits(action)
+                PackageAction.MAGISK_FREEZE -> state.permits(action)
                 PackageAction.RESTORE -> state.permits(action) ||
                     state == PackageState.HIDDEN ||
-                    (state == PackageState.DISABLED && userId in userDisabledIds)
+                    (state == PackageState.DISABLED && userId in userDisabledIds) ||
+                    (magiskState != MagiskFreezeState.NONE &&
+                        (state == PackageState.INSTALLED || state == PackageState.NOT_FOUND))
+                PackageAction.REMOUNT -> magiskState == MagiskFreezeState.CANCELLED
             }
         }.map { userId ->
             val serial = if (currentUserId == null || userId != currentUserId) {
@@ -207,7 +261,7 @@ data class ScanSnapshot(
 }
 
 /** The supported per-user mutations. */
-enum class PackageAction { UNINSTALL, DISABLE, RESTORE }
+enum class PackageAction { UNINSTALL, DISABLE, MAGISK_FREEZE, RESTORE, REMOUNT }
 
 /** Whether this observed package state is a valid starting point for the action. */
 internal fun PackageState?.permits(action: PackageAction): Boolean = when (action) {
@@ -215,7 +269,12 @@ internal fun PackageState?.permits(action: PackageAction): Boolean = when (actio
         this == PackageState.DISABLED ||
         this == PackageState.HIDDEN
     PackageAction.DISABLE -> this == PackageState.INSTALLED
-    PackageAction.RESTORE -> this == PackageState.RESTORABLE
+    PackageAction.MAGISK_FREEZE -> this == PackageState.INSTALLED
+    // RESTORABLE covers pm-uninstalled system apps; NOT_FOUND covers packages hidden by a
+    // Magisk overlay after reboot. The repository routes the latter to module removal.
+    PackageAction.RESTORE -> this == PackageState.RESTORABLE || this == PackageState.NOT_FOUND
+    // A cancelled overlay keeps the APK hidden, so the package reads as NOT_FOUND.
+    PackageAction.REMOUNT -> this == PackageState.NOT_FOUND
 }
 
 /**
@@ -263,6 +322,15 @@ sealed interface ChangeFailure {
     /** The package was hidden by a device owner and requires Dhizuku or Root to restore. */
     data object HiddenByDeviceOwner : ChangeFailure
 
+    /** Magisk overlay was requested while the active privilege backend is not Root. */
+    data object MagiskRequiresRoot : ChangeFailure
+
+    /** The APK path needed to build a Magisk overlay could not be resolved. */
+    data object MagiskPathUnavailable : ChangeFailure
+
+    /** The component lives on /data and cannot be frozen with a system overlay. */
+    data object MagiskDataPartition : ChangeFailure
+
     /** Disable was requested for a package that is not currently enabled in this space. */
     data object NotEnabledInSpace : ChangeFailure
 
@@ -297,4 +365,14 @@ data class ChangeOutcome(
     val failure: ChangeFailure? = null,
     val denialLog: String? = null,
     val hiddenInstead: Boolean = false,
+    /** True when a Magisk overlay module was written or removed for this target. */
+    val magiskOverlay: Boolean = false,
+    /** Restore where the mount had not taken effect: no reboot needed. */
+    val magiskRestoreNoReboot: Boolean = false,
+    /** Restore where the mount was active: APK returns after reboot. */
+    val magiskRestoreReboot: Boolean = false,
+    /** Remount where a cancelled overlay is re-enabled: takes effect after reboot. */
+    val magiskRemount: Boolean = false,
+    /** Remount where the APK was still hidden: takes effect immediately, no reboot. */
+    val magiskRemountNoReboot: Boolean = false,
 )
