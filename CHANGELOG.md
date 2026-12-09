@@ -11,6 +11,10 @@
 - 修复的问题说明
 -->
 
+## [Unreleased]
+
+1. 安装最低版本由 Android 10（API 29）下调至 Android 9（API 28）：小米 6X（MIUI 10 9.9.3，Android 9）等老设备不再在安装阶段被拦截，可正常安装、打开并执行组件卸载；仅下调 `minSdk`，未改动清理逻辑与权限链路。
+
 ## [v1.6] - 2026-11-26
 
 1. Shizuku 模式新增可选的「Dhizuku 增强」通道（设置 → 权限来源，默认关闭）：在纯 shell 身份（UID 2000）被系统卸载或冻结拦截时，自动通过已激活并授权的 Dhizuku（设备所有者）代理 `PackageInstaller` / `DevicePolicyManager` 处理主空间受保护组件，支持「已隐藏」状态识别与恢复，并将 `com.rosan.dhizuku` 加入受保护包名单（[#52](https://github.com/Eynnzerr/TelemetryCleaner/issues/52)）；

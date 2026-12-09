@@ -32,7 +32,8 @@ android {
 
     defaultConfig {
         applicationId = "com.eynnzerr.telemetrycleaner"
-        minSdk = 29
+        // Lowered from 29 to 28 so Android 9 (API 28) legacy devices such as the Mi 6X (MIUI 10) can install.
+        minSdk = 28
         targetSdk = 37
         versionCode = 9
         versionName = "1.6"
