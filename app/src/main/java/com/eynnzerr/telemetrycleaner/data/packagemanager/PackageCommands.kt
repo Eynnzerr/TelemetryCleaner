@@ -379,6 +379,8 @@ internal class PackageCommands(
             )
         }
 
+        // MAGISK_FREEZE is handled in CleanerRepository through the overlay writer and never
+        // reaches this package-command layer. The branch exists only to keep the when exhaustive.
         val command = when (action) {
             PackageAction.UNINSTALL -> buildList {
                 addAll(listOf("uninstall", "--user", userId))
@@ -386,11 +388,14 @@ internal class PackageCommands(
                 add(packageName)
             }
             PackageAction.DISABLE -> target.disableCommand()
+            PackageAction.MAGISK_FREEZE -> target.disableCommand()
             PackageAction.RESTORE -> if (reenable) {
                 listOf("enable", "--user", userId, packageName)
             } else {
                 listOf("install-existing", "--user", userId, "--wait", packageName)
             }
+            // REMOUNT is routed through the Magisk writer in the repository, never here.
+            PackageAction.REMOUNT -> emptyList()
         }
         currentCoroutineContext().ensureActive()
         if (!canSubmit()) return ChangeOutcome(target, false, submitDeniedFailure)
@@ -680,7 +685,10 @@ internal class PackageCommands(
             PackageAction.UNINSTALL -> state == PackageState.RESTORABLE || state == PackageState.NOT_FOUND
             PackageAction.DISABLE -> state == PackageState.DISABLED &&
                 enabledFor(target.userId) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
+            PackageAction.MAGISK_FREEZE -> state == PackageState.NOT_FOUND || state == PackageState.RESTORABLE
             PackageAction.RESTORE -> state == PackageState.INSTALLED || state == PackageState.DISABLED
+            // REMOUNT never reaches package-command verification.
+            PackageAction.REMOUNT -> false
         }
     }
 

@@ -10,6 +10,7 @@ import com.eynnzerr.telemetrycleaner.data.packagemanager.PrivilegeSessionManager
 import com.eynnzerr.telemetrycleaner.data.preferences.AutoCleanupHistoryStore
 import com.eynnzerr.telemetrycleaner.data.preferences.CleanerSettings
 import com.eynnzerr.telemetrycleaner.feature.cleaner.CleanerViewModel
+import com.eynnzerr.telemetrycleaner.feature.cleaner.MagiskManagerViewModel
 import com.eynnzerr.telemetrycleaner.feature.history.AutoCleanupHistoryViewModel
 import com.eynnzerr.telemetrycleaner.feature.packages.PackageDirectoryViewModel
 import com.eynnzerr.telemetrycleaner.feature.settings.SettingsViewModel
@@ -32,6 +33,7 @@ private val cleanerModule = module {
     single<DhizukuController> { get<DhizukuBridge>() }
     single { CleanerRepository(androidContext(), get(), get(), get()) }
     viewModelOf(::CleanerViewModel)
+    viewModel { MagiskManagerViewModel(get<CleanerRepository>()) }
     viewModel { PackageDirectoryViewModel(get<CleanerRepository>(), get()) }
     viewModel { SettingsViewModel(get(), get()) }
     viewModelOf(::AutoCleanupHistoryViewModel)

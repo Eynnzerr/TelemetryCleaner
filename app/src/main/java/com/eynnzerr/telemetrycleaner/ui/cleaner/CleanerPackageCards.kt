@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.eynnzerr.telemetrycleaner.R
 import com.eynnzerr.telemetrycleaner.data.Carrier
 import com.eynnzerr.telemetrycleaner.data.DetectedPackage
+import com.eynnzerr.telemetrycleaner.data.MagiskFreezeState
 import com.eynnzerr.telemetrycleaner.data.PackageAction
 import com.eynnzerr.telemetrycleaner.data.PackageState
 import com.eynnzerr.telemetrycleaner.data.PrivilegeStatus
@@ -248,6 +249,7 @@ internal fun CustomPackageSegmentedCard(
     count: Int,
     onIntent: (CleanerIntent) -> Unit,
     onRemove: (String) -> Unit,
+    onRemount: (String) -> Unit = {},
 ) {
     val name = result.entry.packageName
     val selected = name in state.selectedPackageNames
@@ -282,6 +284,7 @@ internal fun CustomPackageSegmentedCard(
                 state = state,
                 onIntent = onIntent,
                 typeBadge = typeBadge,
+                onRemount = onRemount,
             )
         }
         DropdownMenu(expanded = menuOpen.value, onDismissRequest = { menuOpen.value = false }) {
@@ -300,6 +303,7 @@ private fun ComponentRow(
     state: CleanerState,
     onIntent: (CleanerIntent) -> Unit,
     typeBadge: Pair<Int, StatusTone>? = null,
+    onRemount: (String) -> Unit = {},
 ) {
     val packageName = result.entry.packageName
     val selectedSpaces = snapshot.users.filter { it.id in state.selectedUserIds }
@@ -315,7 +319,20 @@ private fun ComponentRow(
         } else {
             spaceStatus
         }
-        labelText to pkgState.statusTone()
+        val tone = if (result.magiskState != MagiskFreezeState.NONE) {
+            result.magiskState.statusToneForMagisk()
+        } else {
+            pkgState.statusTone()
+        }
+        labelText to tone
+    }.toMutableList().apply {
+        // An active or cancelled mount both keep the APK hidden on the device: show the
+        // "hidden" badge first, ahead of the mounting status label.
+        if (result.magiskState == MagiskFreezeState.CANCELLED ||
+            result.magiskState == MagiskFreezeState.ACTIVE
+        ) {
+            add(0, stringResource(R.string.status_magisk_hidden) to StatusTone.NEUTRAL)
+        }
     }
     val selectionLabel = stringResource(R.string.select_component, result.entry.displayName)
 
@@ -351,13 +368,27 @@ private fun ComponentRow(
                     PackageNameText(packageName)
                 }
                 if (statusItems.isNotEmpty()) {
-                    FlowRow(
-                        modifier = Modifier.padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    if (result.magiskState == MagiskFreezeState.CANCELLED ||
+                        result.magiskState == MagiskFreezeState.ACTIVE
                     ) {
-                        statusItems.forEach { (label, tone) ->
-                            StatusBadge(text = label, tone = tone)
+                        // Stack the two labels vertically so each is clearly readable.
+                        Column(
+                            modifier = Modifier.padding(top = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            statusItems.forEach { (label, tone) ->
+                                StatusBadge(text = label, tone = tone)
+                            }
+                        }
+                    } else {
+                        FlowRow(
+                            modifier = Modifier.padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            statusItems.forEach { (label, tone) ->
+                                StatusBadge(text = label, tone = tone)
+                            }
                         }
                     }
                 }
@@ -374,19 +405,39 @@ private fun ComponentRow(
             ) {
                 Text(stringResource(R.string.view_details))
             }
-            listOf(PackageAction.RESTORE to R.string.restore, PackageAction.UNINSTALL to R.string.uninstall)
-                .forEach { (action, label) ->
-                    key(action) {
-                        if (state.targetsFor(action, result).isNotEmpty()) {
-                            FilledTonalButton(
-                                onClick = { onIntent(CleanerIntent.RequestAction(action, packageName)) },
-                                shapes = ButtonDefaults.shapes(),
-                            ) {
-                                Text(stringResource(label))
+            if (result.magiskState == MagiskFreezeState.CANCELLED) {
+                // A cancelled mount is waiting for reboot to bring the APK back. Offer only
+                // Remount to undo the cancellation — freeze/uninstall are not possible here.
+                FilledTonalButton(
+                    onClick = { onRemount(packageName) },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(R.string.magisk_remount))
+                }
+            } else if (result.magiskState != MagiskFreezeState.NONE) {
+                // A pending/active overlay is filesystem-level. Offer only Restore, which routes
+                // through Magisk to remove the module — no uninstall/freeze stacking.
+                FilledTonalButton(
+                    onClick = { onIntent(CleanerIntent.RequestAction(PackageAction.RESTORE, packageName)) },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(R.string.restore))
+                }
+            } else {
+                listOf(PackageAction.RESTORE to R.string.restore, PackageAction.UNINSTALL to R.string.uninstall)
+                    .forEach { (action, label) ->
+                        key(action) {
+                            if (state.targetsFor(action, result).isNotEmpty()) {
+                                FilledTonalButton(
+                                    onClick = { onIntent(CleanerIntent.RequestAction(action, packageName)) },
+                                    shapes = ButtonDefaults.shapes(),
+                                ) {
+                                    Text(stringResource(label))
+                                }
                             }
                         }
                     }
-                }
+            }
         }
     }
 }
@@ -397,6 +448,19 @@ internal fun PackageState?.statusTone(): StatusTone = when (this) {
     PackageState.DISABLED, PackageState.HIDDEN -> StatusTone.SECONDARY
     PackageState.RESTORABLE, PackageState.NOT_FOUND -> StatusTone.NEUTRAL
     PackageState.UNKNOWN, null -> StatusTone.ERROR
+}
+
+/** Maps a verified Magisk overlay state to its visual tone. */
+internal fun MagiskFreezeState.statusToneForMagisk(): StatusTone = when (this) {
+    MagiskFreezeState.NONE -> StatusTone.NEUTRAL
+    MagiskFreezeState.CANCELLED -> StatusTone.SECONDARY
+    MagiskFreezeState.PENDING_REBOOT -> StatusTone.SECONDARY
+    MagiskFreezeState.ACTIVE -> StatusTone.PRIMARY
+    MagiskFreezeState.FAILED_WRONG_PATH,
+    MagiskFreezeState.FAILED_NOT_APPLIED,
+    MagiskFreezeState.FAILED_APK_ANOMALY,
+    MagiskFreezeState.FAILED_MULTIPLE_PATHS,
+    MagiskFreezeState.FAILED_UNSUPPORTED_PATH -> StatusTone.ERROR
 }
 
 /** Indicates that the package state could not be confirmed in the given space. */

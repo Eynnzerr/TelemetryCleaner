@@ -58,6 +58,13 @@ fun CleanerScreen(
     dhizukuStatus: DhizukuStatus = DhizukuStatus.MISSING,
     onRequestDhizukuPermission: () -> Unit = {},
     onRefreshDhizukuStatus: () -> Unit = {},
+    magiskFrozenCount: Int = 0,
+    onOpenMagiskManager: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+    onRemount: (String) -> Unit = {},
+    magiskDisclaimerAccepted: Boolean = true,
+    onAcceptDisclaimer: () -> Unit = {},
+    showDisclaimerButton: Boolean = true,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val listState = rememberLazyListState()
@@ -81,9 +88,11 @@ fun CleanerScreen(
         topBar = {
             CleanerTopBar(
                 activity = state.activity,
-                onRefresh = { onIntent(CleanerIntent.Refresh) },
+                onRefresh = onRefresh,
                 onOpenSettings = onOpenSettings,
                 scrollBehavior = scrollBehavior,
+                magiskFrozenCount = magiskFrozenCount,
+                onOpenMagiskManager = onOpenMagiskManager,
             )
         },
     ) { insets ->
@@ -222,6 +231,7 @@ fun CleanerScreen(
                                 count = custom.size,
                                 onIntent = onIntent,
                                 onRemove = onRemoveCustomPackage,
+                                onRemount = onRemount,
                             )
                         }
                     }
@@ -253,6 +263,9 @@ fun CleanerScreen(
                 dhizukuStatus = dhizukuStatus,
                 onRequestDhizukuPermission = onRequestDhizukuPermission,
                 onRefreshDhizukuStatus = onRefreshDhizukuStatus,
+                magiskDisclaimerAccepted = magiskDisclaimerAccepted,
+                onAcceptDisclaimer = onAcceptDisclaimer,
+                showDisclaimerButton = showDisclaimerButton,
             )
         }
     }

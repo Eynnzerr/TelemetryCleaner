@@ -40,6 +40,12 @@ internal fun SettingsScreen(
     onDhizukuFallbackChange: (Boolean) -> Unit,
     onRequestDhizukuPermission: () -> Unit,
     onRefreshDhizukuStatus: () -> Unit,
+    autoConnectRoot: Boolean = true,
+    onAutoConnectRootChange: (Boolean) -> Unit = {},
+    autoRefreshAfterManager: Boolean = true,
+    onAutoRefreshAfterManagerChange: (Boolean) -> Unit = {},
+    showDisclaimerButton: Boolean = true,
+    onShowDisclaimerButtonChange: (Boolean) -> Unit = {},
     autoCleanupEnabled: Boolean?,
     autoCleanupStatus: AutoCleanupStatus,
     autoCleanupIntervalMinutes: Int,
@@ -91,6 +97,8 @@ internal fun SettingsScreen(
                     onDhizukuFallbackChange = onDhizukuFallbackChange,
                     onRequestDhizukuPermission = onRequestDhizukuPermission,
                     onRefreshDhizukuStatus = onRefreshDhizukuStatus,
+                    autoConnectRoot = autoConnectRoot,
+                    onAutoConnectRootChange = onAutoConnectRootChange,
                 )
                 ScopeSettings(state, onToggleSpace)
                 CleanupSettings(
@@ -101,6 +109,16 @@ internal fun SettingsScreen(
                     onIntervalChange = onAutoCleanupIntervalChange,
                     onOpenHistory = onOpenAutoCleanupHistory,
                 )
+                SettingsGroup(stringResource(R.string.settings_group_interaction)) {
+                    AutoRefreshSettings(
+                        enabled = autoRefreshAfterManager,
+                        onEnabledChange = onAutoRefreshAfterManagerChange,
+                    )
+                    DisclaimerButtonSettings(
+                        enabled = showDisclaimerButton,
+                        onEnabledChange = onShowDisclaimerButtonChange,
+                    )
+                }
                 SettingsGroup(stringResource(R.string.settings_group_appearance)) {
                     ThemeSettings(themePalette, onThemePaletteChange)
                 }

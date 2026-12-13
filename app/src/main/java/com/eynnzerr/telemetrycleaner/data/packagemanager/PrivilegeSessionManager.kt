@@ -62,9 +62,13 @@ internal class PrivilegeSessionManager(
 
     /** Loads the persisted choice once without requesting Root from a service or boot receiver. */
     private val loadSelection = connectionScope.launch {
-        val backend = settings.readPreferences().privilegeBackend
+        val preferences = settings.readPreferences()
+        val backend = preferences.privilegeBackend
         selectionLoaded = true
         mutableConnection.value = disconnectedConnection(backend)
+        if (backend == PrivilegeBackend.ROOT && preferences.autoConnectRoot) {
+            connectRoot()
+        }
     }
 
     init {
@@ -144,6 +148,17 @@ internal class PrivilegeSessionManager(
             }
         }
     }
+
+    /** Reports whether the current Root session is alive and can run overlay shell scripts. */
+    fun isRootReady(): Boolean =
+        connection.value.backend == PrivilegeBackend.ROOT &&
+            connection.value.status == PrivilegeStatus.READY &&
+            rootExecutor?.isAlive() == true
+
+    /** Runs an arbitrary script in the active verified Root shell, or null when Root is not ready. */
+    fun runRootScript(script: String): PackageShellResult? =
+        rootExecutor?.takeIf { connection.value.backend == PrivilegeBackend.ROOT && it.isAlive() }
+            ?.runShellScript(script)
 
     /** Reports whether the Shizuku binder is currently reachable. */
     fun isShizukuBinderAlive(): Boolean = Shizuku.pingBinder()

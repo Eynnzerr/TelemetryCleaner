@@ -8,6 +8,7 @@ import com.eynnzerr.telemetrycleaner.data.AndroidUser
 import com.eynnzerr.telemetrycleaner.data.Carrier
 import com.eynnzerr.telemetrycleaner.data.ChangeFailure
 import com.eynnzerr.telemetrycleaner.data.DetectedPackage
+import com.eynnzerr.telemetrycleaner.data.MagiskFreezeState
 import com.eynnzerr.telemetrycleaner.data.PackageFamily
 import com.eynnzerr.telemetrycleaner.data.PackageScanIssue
 import com.eynnzerr.telemetrycleaner.data.PackageState
@@ -55,7 +56,25 @@ internal fun Carrier.label(): Int = when (this) {
 
 /** Explains an unresolved installation state using the reason reported for that space. */
 @StringRes
-internal fun DetectedPackage.installationStatusLabel(userId: Int): Int = when (users[userId]) {
+internal fun DetectedPackage.installationStatusLabel(userId: Int): Int {
+    // A Magisk overlay is global across users; show its verified state before the PMS state.
+    val magiskLabel = when (magiskState) {
+        MagiskFreezeState.CANCELLED -> R.string.magisk_cancelled_pending_reboot
+        MagiskFreezeState.PENDING_REBOOT -> R.string.magisk_pending_reboot
+        MagiskFreezeState.ACTIVE -> R.string.magisk_active
+        MagiskFreezeState.FAILED_NOT_APPLIED -> R.string.magisk_not_applied
+        MagiskFreezeState.FAILED_WRONG_PATH -> R.string.magisk_failed_path
+        MagiskFreezeState.FAILED_APK_ANOMALY -> R.string.magisk_apk_anomaly
+        MagiskFreezeState.FAILED_MULTIPLE_PATHS -> R.string.magisk_failed_multiple
+        MagiskFreezeState.FAILED_UNSUPPORTED_PATH -> R.string.magisk_failed_unsupported
+        MagiskFreezeState.NONE -> null
+    }
+    if (magiskLabel != null) return magiskLabel
+    return installationStatusFromPms(userId)
+}
+
+@StringRes
+private fun DetectedPackage.installationStatusFromPms(userId: Int): Int = when (users[userId]) {
     PackageState.INSTALLED -> R.string.status_installed
     PackageState.DISABLED -> {
         if (userId in userDisabledIds) R.string.status_disabled else R.string.status_disabled_by_system
@@ -85,6 +104,20 @@ internal fun PackageFamily.label(): Int = when (this) {
     PackageFamily.NUBIA -> R.string.package_family_nubia
 }
 
+/** Returns the help text explaining a Magisk overlay state, shown in the info tooltip. */
+@StringRes
+internal fun MagiskFreezeState.helpText(): Int? = when (this) {
+    MagiskFreezeState.NONE -> null
+    MagiskFreezeState.CANCELLED -> R.string.magisk_cancelled_help
+    MagiskFreezeState.PENDING_REBOOT -> R.string.magisk_help_pending_reboot
+    MagiskFreezeState.ACTIVE -> R.string.magisk_help_active
+    MagiskFreezeState.FAILED_NOT_APPLIED -> R.string.magisk_help_not_applied
+    MagiskFreezeState.FAILED_WRONG_PATH -> R.string.magisk_help_wrong_path
+    MagiskFreezeState.FAILED_APK_ANOMALY -> R.string.magisk_help_apk_anomaly
+    MagiskFreezeState.FAILED_MULTIPLE_PATHS -> R.string.magisk_help_multiple_paths
+    MagiskFreezeState.FAILED_UNSUPPORTED_PATH -> R.string.magisk_help_unsupported
+}
+
 /** Resolves a structured change failure into localized UI copy or preserves raw system output. */
 @Composable
 internal fun ChangeFailure.displayMessage(): String = when (this) {
@@ -99,6 +132,9 @@ internal fun ChangeFailure.displayMessage(): String = when (this) {
     ChangeFailure.SpaceStateUnverified -> stringResource(R.string.change_error_space_state_unverified)
     ChangeFailure.DisabledBySystem -> stringResource(R.string.change_error_disabled_by_system)
     ChangeFailure.HiddenByDeviceOwner -> stringResource(R.string.change_error_hidden_by_device_owner)
+    ChangeFailure.MagiskRequiresRoot -> stringResource(R.string.change_error_magisk_requires_root)
+    ChangeFailure.MagiskPathUnavailable -> stringResource(R.string.change_error_magisk_path_unavailable)
+    ChangeFailure.MagiskDataPartition -> stringResource(R.string.change_error_magisk_data_partition)
     ChangeFailure.NotEnabledInSpace -> stringResource(R.string.change_error_not_enabled_in_space)
     ChangeFailure.NoRestorableCopy -> stringResource(R.string.change_error_no_restorable_copy)
     ChangeFailure.PostChangeStateUnverified -> stringResource(R.string.change_error_post_change_state_unverified)

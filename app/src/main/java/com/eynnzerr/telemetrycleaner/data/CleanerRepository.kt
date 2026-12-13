@@ -10,7 +10,10 @@ import android.os.UserManager
 import androidx.annotation.MainThread
 import com.eynnzerr.telemetrycleaner.BuildConfig
 import com.eynnzerr.telemetrycleaner.data.packagemanager.DhizukuBridge
+import com.eynnzerr.telemetrycleaner.data.packagemanager.MagiskOverlayWriter
+import com.eynnzerr.telemetrycleaner.data.packagemanager.OverlayTargetResolution
 import com.eynnzerr.telemetrycleaner.data.packagemanager.PackageCommands
+import com.eynnzerr.telemetrycleaner.data.packagemanager.PackageShellResult
 import com.eynnzerr.telemetrycleaner.data.packagemanager.PackageFallback
 import com.eynnzerr.telemetrycleaner.data.packagemanager.PackageFallbackResult
 import com.eynnzerr.telemetrycleaner.data.packagemanager.PackageLookupResult
@@ -138,10 +141,150 @@ class CleanerRepository internal constructor(
     suspend fun requestPermission() = sessionManager.requestPermission()
 
     /** Reads active package records for the app's Android user and other visible spaces. */
-    suspend fun scan(): ScanSnapshot = sessionManager.withPackageCommands { commands, _ ->
+    suspend fun scan(): ScanSnapshot = sessionManager.withPackageCommands { commands, backend ->
         val manager = appContext.packageManager
         val customEntries = settings.readPreferences().customPackageNames.sorted().map(::customEntry)
-        scanPackages(commands, PackageDirectory.variants.values + customEntries, manager)
+        val rawSnapshot = scanPackages(commands, PackageDirectory.variants.values + customEntries, manager)
+        // Eligibility is a pure path check, available on any backend so the UI can disable the
+        // Magisk option for /data apps even before switching to Root.
+        val resolver = MagiskOverlayWriter { PackageShellResult(-1, "unused") }
+        val snapshot = rawSnapshot.copy(
+            packages = rawSnapshot.packages.map { detected ->
+                val eligible = resolver.resolve(detected.systemPath) is OverlayTargetResolution.Allowed
+                detected.copy(magiskEligible = eligible)
+            },
+        )
+        if (backend != PrivilegeBackend.ROOT) return@withPackageCommands snapshot
+        // Verify every Magisk overlay against the real filesystem. A written module is not
+        // proof that the overlay took effect, so the module path and APK presence are checked.
+        val writer = magiskWriterOrNull() ?: return@withPackageCommands snapshot
+        snapshot.copy(
+            packages = snapshot.packages.map { detected ->
+                val inspection = writer.inspect(detected.entry.packageName, detected.systemPath)
+                if (!inspection.present) {
+                    detected
+                } else if (inspection.disabled) {
+                    // Cancelled mount: if the APK is still present (never took effect) it looks
+                    // like no mount; otherwise it is hidden and waits for reboot to return.
+                    val state = if (inspection.apkStillExists) {
+                        MagiskFreezeState.NONE
+                    } else {
+                        MagiskFreezeState.CANCELLED
+                    }
+                    detected.copy(magiskState = state, magiskDetail = inspection.detail)
+                } else {
+                    // Layer 1: path format only. Never use APK presence to judge a path anomaly.
+                    val state = when {
+                        !inspection.pathMatches || inspection.recordedPath == null ->
+                            MagiskFreezeState.FAILED_WRONG_PATH
+                        inspection.expectedPath != null && inspection.multipleLocations.isNotEmpty() ->
+                            MagiskFreezeState.FAILED_MULTIPLE_PATHS
+                        // Custom packages have no live expectedPath but a valid recorded path,
+                        // which already passed pathMatches above — not an unsupported partition.
+                        inspection.expectedPath == null && inspection.recordedPath == null ->
+                            MagiskFreezeState.FAILED_UNSUPPORTED_PATH
+                        else -> {
+                            // Layer 2: reboot state, then APK presence.
+                            val rebooted = rebootSeenSinceFreeze(detected.entry.packageName)
+                            when {
+                                !inspection.apkStillExists && rebooted -> MagiskFreezeState.ACTIVE
+                                !inspection.apkStillExists && !rebooted -> MagiskFreezeState.FAILED_APK_ANOMALY
+                                inspection.apkStillExists && !rebooted -> MagiskFreezeState.PENDING_REBOOT
+                                else -> MagiskFreezeState.FAILED_NOT_APPLIED
+                            }
+                        }
+                    }
+                    detected.copy(magiskState = state, magiskDetail = inspection.detail)
+                }
+            },
+        )
+    }
+
+    /**
+     * Distinguishes "not rebooted yet" from "rebooted but still present" by comparing the
+     * module file timestamp with the current boot time. A module older than this boot means
+     * the device has already restarted since the module was written.
+     */
+    private fun rebootSeenSinceFreeze(packageName: String): Boolean {
+        val moduleDir = "$MAGISK_MODULES_ROOT/${MagiskOverlayWriter.moduleId(packageName)}"
+        val script = "stat -c %Y '$moduleDir/module.prop' 2>/dev/null; cat /proc/stat | grep '^btime' | awk '{print \$2}'"
+        val output = sessionManager.runRootScript(script)?.output ?: return false
+        val lines = output.lineSequence().map(String::trim).toList()
+        val moduleTime = lines.firstOrNull()?.toLongOrNull() ?: return false
+        val bootTime = lines.getOrNull(1)?.toLongOrNull() ?: return false
+        return moduleTime < bootTime
+    }
+
+    /** Lists all Magisk overlay modules directly from the filesystem, independent of PMS. */
+    suspend fun listMagiskModules(): List<MagiskModuleEntry> {
+        val writer = magiskWriterOrNull() ?: return emptyList()
+        val currentBoot = currentBootTime()
+        val result = mutableListOf<MagiskModuleEntry>()
+        for (moduleId in writer.listModuleIds()) {
+            val (disabled, pendingRemoval) = writer.readFlags(moduleId)
+            // If the mount was cancelled and the device has rebooted since, the app deletes
+            // the module on this launch. Magisk itself never removes disabled modules.
+            if (pendingRemoval) {
+                val cancelBoot = writer.readCancelBootTime(moduleId)
+                if (cancelBoot != null && currentBoot != null && currentBoot > cancelBoot) {
+                    writer.removeModule(moduleId)
+                    continue
+                }
+            }
+            val packageName = writer.readPackageName(moduleId)
+                ?: moduleId.removePrefix("tc_overlay_").replace('_', '.')
+            val recordedPath = writer.readRecordedPath(moduleId)
+            // The module's own recorded path is the only path source here: a frozen package is
+            // hidden from PMS, so there is no live codePath to compare against. Validate the
+            // recorded path's FORMAT, then use APK presence + reboot state for the status.
+            val formatValid = recordedPath != null &&
+                writer.resolve(recordedPath) is OverlayTargetResolution.Allowed
+            // .replace leaves an empty directory, so check for a real .apk file inside.
+            val apkExists = recordedPath != null && sessionManager.runRootScript(
+                "find '$recordedPath' -maxdepth 1 -name '*.apk' 2>/dev/null | grep -q . && echo APK_PRESENT",
+            )?.output?.contains("APK_PRESENT") == true
+            val state = when {
+                !formatValid -> MagiskFreezeState.FAILED_WRONG_PATH
+                else -> {
+                    val rebooted = rebootSeenSinceFreeze(packageName)
+                    when {
+                        !apkExists && rebooted -> MagiskFreezeState.ACTIVE
+                        !apkExists && !rebooted -> MagiskFreezeState.FAILED_APK_ANOMALY
+                        apkExists && !rebooted -> MagiskFreezeState.PENDING_REBOOT
+                        else -> MagiskFreezeState.FAILED_NOT_APPLIED
+                    }
+                }
+            }
+            val detail = "module=$moduleId; recorded=$recordedPath; formatValid=$formatValid"
+            result += MagiskModuleEntry(
+                packageName, moduleId, recordedPath, state, detail, disabled, pendingRemoval, apkExists,
+            )
+        }
+        return result
+    }
+
+    /** Reads the current boot time (btime) from /proc/stat. */
+    private fun currentBootTime(): Long? {
+        val output = sessionManager.runRootScript("grep '^btime' /proc/stat | awk '{print \$2}'")?.output
+        return output?.lineSequence()?.map(String::trim)?.firstOrNull { it.isNotEmpty() }?.toLongOrNull()
+    }
+
+    /** Cancels a mount: writes Magisk's disable flag and marks the module for deletion. */
+    suspend fun cancelMagiskMount(moduleId: String): Boolean {
+        val writer = magiskWriterOrNull() ?: return false
+        return writer.cancelMount(moduleId)
+    }
+
+    /** Re-enables a cancelled mount without a reboot. */
+    suspend fun remountMagisk(moduleId: String): Boolean {
+        val writer = magiskWriterOrNull() ?: return false
+        return writer.remount(moduleId)
+    }
+
+    /** Removes one Magisk overlay module. Returns whether the removal was submitted. */
+    suspend fun removeMagiskModule(moduleId: String): Boolean {
+        val writer = magiskWriterOrNull() ?: return false
+        return writer.removeModule(moduleId)
     }
 
     /** Verifies whether an exact package name exists in an actionable state on the device. */
@@ -192,13 +335,31 @@ class CleanerRepository internal constructor(
             customPackagesMutex.withLock {
                 val preferences = settings.readPreferences()
                 val managedNames = PackageDirectory.variants.keys + preferences.customPackageNames
+                // A single overlay module covers every space of a package, so Magisk freeze/cancel
+                // must execute once per package, not once per space. Cache the outcome by package
+                // and reuse it for all space targets of the same package.
+                val magiskOutcomes = mutableMapOf<String, ChangeOutcome>()
                 targets.distinct().map { target ->
                     currentCoroutineContext().ensureActive()
                     if (target.packageName !in managedNames) {
                         return@map ChangeOutcome(target, false, ChangeFailure.NotManaged)
                     }
-                    if (action != PackageAction.RESTORE && target.packageName in CriticalSystemPackages.names) {
+                    if (action != PackageAction.RESTORE && action != PackageAction.REMOUNT &&
+                        target.packageName in CriticalSystemPackages.names
+                    ) {
                         return@map ChangeOutcome(target, false, ChangeFailure.ProtectedSystemPackage)
+                    }
+                    // Magisk overlay freeze and its restore are filesystem operations, not package
+                    // commands. Route them through the root shell writer with their own verification.
+                    val needsMagisk = action == PackageAction.MAGISK_FREEZE ||
+                        action == PackageAction.REMOUNT ||
+                        (action == PackageAction.RESTORE && isFrozenByMagisk(target.packageName))
+                    if (needsMagisk) {
+                        val cached = magiskOutcomes[target.packageName]
+                        if (cached != null) return@map cached.copy(target = target)
+                        val outcome = changeThroughMagisk(commands, backend, target, action)
+                        magiskOutcomes[target.packageName] = outcome
+                        return@map outcome
                     }
                     val outcome = changePackage(
                         commands = commands,
@@ -224,6 +385,89 @@ class CleanerRepository internal constructor(
                 }
             }
         }
+
+    /** Builds an overlay writer bound to the current verified Root shell, or null if Root is unusable. */
+    private fun magiskWriterOrNull(): MagiskOverlayWriter? {
+        if (!sessionManager.isRootReady()) return null
+        return MagiskOverlayWriter { script ->
+            sessionManager.runRootScript(script)
+                ?: PackageShellResult(-1, "Error: Root shell unavailable.")
+        }
+    }
+
+    /** Reports whether a Magisk overlay module currently hides [packageName]. */
+    private fun isFrozenByMagisk(packageName: String): Boolean =
+        magiskWriterOrNull()?.inspect(packageName, null)?.present == true
+
+    /**
+     * Writes or removes a Magisk overlay module for one target. A reboot is required for the
+     * magic-mount to take effect, so success here means the module files were written correctly;
+     * the follow-up scan reflects the real package state once Android restarts.
+     */
+    private fun changeThroughMagisk(
+        commands: PackageCommands,
+        backend: PrivilegeBackend,
+        target: ChangeTarget,
+        action: PackageAction,
+    ): ChangeOutcome {
+        if (backend != PrivilegeBackend.ROOT) {
+            return ChangeOutcome(target, false, ChangeFailure.MagiskRequiresRoot)
+        }
+        val writer = magiskWriterOrNull()
+            ?: return ChangeOutcome(target, false, ChangeFailure.ShizukuDisconnected)
+        val submitted: Boolean
+        val detail: String
+        var restoreNoReboot = false
+        var restoreReboot = false
+        var remountNoReboot = false
+        if (action == PackageAction.MAGISK_FREEZE) {
+            val detectedPath = commands.read(target.packageName).let { reading ->
+                (reading as? com.eynnzerr.telemetrycleaner.data.packagemanager.PackageReading.Found)
+                    ?.record?.codePath
+            }
+            when (writer.resolve(detectedPath)) {
+                OverlayTargetResolution.DataPartition ->
+                    return ChangeOutcome(target, false, ChangeFailure.MagiskDataPartition)
+                is OverlayTargetResolution.Rejected ->
+                    return ChangeOutcome(target, false, ChangeFailure.MagiskPathUnavailable)
+                is OverlayTargetResolution.Allowed -> Unit
+            }
+            val result = writer.freeze(target.packageName, detectedPath)
+            submitted = result.submitted
+            detail = result.detail
+        } else if (action == PackageAction.REMOUNT) {
+            // Re-enable a cancelled overlay by removing its disable/pending_removal markers.
+            // If the APK is still hidden the mount resumes immediately; otherwise it needs reboot.
+            remountNoReboot = !writer.inspect(target.packageName, null).apkStillExists
+            val moduleId = MagiskOverlayWriter.moduleId(target.packageName)
+            submitted = writer.remount(moduleId)
+            detail = if (submitted) "MAGISK_REMOUNT_OK ${target.packageName}"
+            else "MAGISK_REMOUNT_FAILED ${target.packageName}"
+        } else {
+            // Restoring from the main list is the same operation as "Cancel mount" in the
+            // manager: write the disable/pending_removal markers instead of deleting the module.
+            // If the APK is still visible the mount never took effect and no reboot is needed;
+            // otherwise the APK returns only after reboot.
+            val apkStillVisible = writer.inspect(target.packageName, null).apkStillExists
+            restoreNoReboot = apkStillVisible
+            restoreReboot = !apkStillVisible
+            val moduleId = MagiskOverlayWriter.moduleId(target.packageName)
+            submitted = writer.cancelMount(moduleId)
+            detail = if (submitted) "MAGISK_CANCEL_OK ${target.packageName}"
+            else "MAGISK_CANCEL_FAILED ${target.packageName}"
+        }
+        return ChangeOutcome(
+            target = target,
+            success = submitted,
+            failure = if (submitted) null else ChangeFailure.StateUnverified,
+            denialLog = detail,
+            magiskOverlay = action == PackageAction.MAGISK_FREEZE,
+            magiskRestoreNoReboot = restoreNoReboot,
+            magiskRestoreReboot = restoreReboot,
+            magiskRemount = action == PackageAction.REMOUNT,
+            magiskRemountNoReboot = remountNoReboot,
+        )
+    }
 
     /** Scans opted-in spaces and records each background removal result as it becomes known. */
     internal suspend fun autoCleanup(
@@ -392,5 +636,6 @@ class CleanerRepository internal constructor(
 
     private companion object {
         const val PER_USER_RANGE = 100_000
+        const val MAGISK_MODULES_ROOT = "/data/adb/modules"
     }
 }

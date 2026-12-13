@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.os.Build
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,14 +56,17 @@ import androidx.compose.ui.unit.dp
 import com.eynnzerr.telemetrycleaner.R
 import com.eynnzerr.telemetrycleaner.data.AndroidUser
 import com.eynnzerr.telemetrycleaner.data.DetectedPackage
+import com.eynnzerr.telemetrycleaner.data.MagiskFreezeState
 import com.eynnzerr.telemetrycleaner.data.ScanSnapshot
 import com.eynnzerr.telemetrycleaner.ui.cleaner.statusTone
+import com.eynnzerr.telemetrycleaner.ui.cleaner.statusToneForMagisk
 import com.eynnzerr.telemetrycleaner.ui.components.PackageNameText
 import com.eynnzerr.telemetrycleaner.ui.components.SegmentedListDefaults
 import com.eynnzerr.telemetrycleaner.ui.components.SheetHeader
 import com.eynnzerr.telemetrycleaner.ui.components.StatusBadge
 import com.eynnzerr.telemetrycleaner.ui.components.StatusTone
 import com.eynnzerr.telemetrycleaner.ui.components.displayName
+import com.eynnzerr.telemetrycleaner.ui.components.helpText
 import com.eynnzerr.telemetrycleaner.ui.components.installationStatusLabel
 import com.eynnzerr.telemetrycleaner.ui.components.label
 import com.eynnzerr.telemetrycleaner.ui.components.segmentedItemShape
@@ -306,10 +311,61 @@ private fun DetailFields(result: DetectedPackage, users: List<AndroidUser>) {
             }
         }
     }
+
+    // Third category: the current Magisk overlay state and its explanation.
+    // Only shown for components with an active/failed overlay, and only the current state.
+    val helpRes = result.magiskState.helpText()
+    if (helpRes != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(R.string.details_magisk_status),
+                modifier = Modifier.padding(start = 8.dp).semantics { heading() },
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StatusBadge(
+                        text = stringResource(result.magiskStateLabel()),
+                        tone = result.magiskState.statusToneForMagisk(),
+                    )
+                    Text(
+                        text = stringResource(helpRes),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Returns the short label for the current Magisk overlay state. */
+@StringRes
+private fun DetectedPackage.magiskStateLabel(): Int = when (magiskState) {
+    MagiskFreezeState.CANCELLED -> R.string.magisk_cancelled_pending_reboot
+    MagiskFreezeState.PENDING_REBOOT -> R.string.magisk_pending_reboot
+    MagiskFreezeState.ACTIVE -> R.string.magisk_active
+    MagiskFreezeState.FAILED_NOT_APPLIED -> R.string.magisk_not_applied
+    MagiskFreezeState.FAILED_WRONG_PATH -> R.string.magisk_failed_path
+    MagiskFreezeState.FAILED_APK_ANOMALY -> R.string.magisk_apk_anomaly
+    MagiskFreezeState.FAILED_MULTIPLE_PATHS -> R.string.magisk_failed_multiple
+    MagiskFreezeState.FAILED_UNSUPPORTED_PATH -> R.string.magisk_failed_unsupported
+    MagiskFreezeState.NONE -> R.string.status_magisk_frozen
 }
 
 @Composable
 private fun InfoFieldCard(@StringRes label: Int, value: String, shape: Shape) {
+    val clipboard = LocalClipboard.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
@@ -324,7 +380,23 @@ private fun InfoFieldCard(@StringRes label: Int, value: String, shape: Shape) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(value, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        scope.launch {
+                            clipboard.setClipEntry(
+                                ClipEntry(ClipData.newPlainText(value, value)),
+                            )
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                Toast.makeText(context, value, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                ),
+            )
         }
     }
 }

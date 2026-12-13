@@ -183,6 +183,9 @@ sealed interface CleanerIntent {
     /** Selects disable-only mode for the targets in the open uninstall confirmation. */
     data class SetFreezeOnly(val enabled: Boolean) : CleanerIntent
 
+    /** Selects the exact removal mode in the confirmation sheet. */
+    data class SetRemovalAction(val action: PackageAction) : CleanerIntent
+
     /** Submits the targets shown in the confirmation sheet. */
     data object ConfirmAction : CleanerIntent
 

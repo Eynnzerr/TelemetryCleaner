@@ -45,6 +45,18 @@ internal data class SettingsUiState(
 
     val dhizukuFallbackEnabled: Boolean?
         get() = preferences?.dhizukuFallbackEnabled
+
+    val autoConnectRoot: Boolean
+        get() = preferences?.autoConnectRoot ?: true
+
+    val autoRefreshAfterManager: Boolean
+        get() = preferences?.autoRefreshAfterManager ?: true
+
+    val magiskDisclaimerAccepted: Boolean
+        get() = preferences?.magiskDisclaimerAccepted ?: false
+
+    val showDisclaimerButton: Boolean
+        get() = preferences?.showDisclaimerButton ?: true
 }
 
 /** Platform side effects requested by [SettingsViewModel] that require an Activity context. */
@@ -109,6 +121,42 @@ internal class SettingsViewModel(
     )
 
     /** Enables or disables the optional Dhizuku enhancement channel in Shizuku mode. */
+    /** Saves the cold-start Root auto-connect preference. */
+    fun setAutoConnectRoot(enabled: Boolean) {
+        viewModelScope.launch {
+            if (!settings.setAutoConnectRoot(enabled)) {
+                eventChannel.send(SettingsEvent.SaveFailed)
+            }
+        }
+    }
+
+    /** Saves whether returning from the manager refreshes the main list on changes. */
+    fun setAutoRefreshAfterManager(enabled: Boolean) {
+        viewModelScope.launch {
+            if (!settings.setAutoRefreshAfterManager(enabled)) {
+                eventChannel.send(SettingsEvent.SaveFailed)
+            }
+        }
+    }
+
+    /** Permanently records acceptance of the Magisk mount risk disclaimer. */
+    fun acceptMagiskDisclaimer() {
+        viewModelScope.launch {
+            if (!settings.setMagiskDisclaimerAccepted(true)) {
+                eventChannel.send(SettingsEvent.SaveFailed)
+            }
+        }
+    }
+
+    /** Saves whether the disclaimer button is shown on the Magisk mount screen. */
+    fun setShowDisclaimerButton(enabled: Boolean) {
+        viewModelScope.launch {
+            if (!settings.setShowDisclaimerButton(enabled)) {
+                eventChannel.send(SettingsEvent.SaveFailed)
+            }
+        }
+    }
+
     fun setDhizukuFallbackEnabled(enabled: Boolean) {
         viewModelScope.launch {
             if (!settings.setDhizukuFallbackEnabled(enabled)) {

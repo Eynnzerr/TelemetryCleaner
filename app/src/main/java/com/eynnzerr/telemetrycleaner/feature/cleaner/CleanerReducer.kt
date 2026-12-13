@@ -133,6 +133,17 @@ internal object CleanerReducer {
                     CleanerTransition(state)
                 }
             }
+            is CleanerIntent.SetRemovalAction -> {
+                val panel = state.panel
+                val allowed = intent.action == PackageAction.UNINSTALL ||
+                    intent.action == PackageAction.DISABLE ||
+                    intent.action == PackageAction.MAGISK_FREEZE
+                if (panel is CleanerPanel.Confirmation && allowed) {
+                    CleanerTransition(state.copy(panel = panel.copy(action = intent.action)))
+                } else {
+                    CleanerTransition(state)
+                }
+            }
             CleanerIntent.ConfirmAction -> confirmAction(state)
             CleanerIntent.DismissPanel -> CleanerTransition(state.copy(panel = null))
         }
