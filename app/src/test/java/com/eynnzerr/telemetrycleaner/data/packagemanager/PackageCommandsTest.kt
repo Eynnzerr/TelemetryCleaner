@@ -1563,4 +1563,45 @@ class PackageCommandsTest {
         assertTrue(snapshot.packages.isEmpty())
         assertTrue(executor.dumpArgs.isEmpty())
     }
+
+    @Test
+    fun scan_propagatesPersistentFlagFromPackageDump() = runTest {
+        val persistentEntry = PackageEntry("com.oplus.olc", "OLC", emptySet())
+        val normalEntry = PackageEntry("com.coloros.regservice", "RegService", emptySet())
+        val batchDump = buildString {
+            appendLine("Packages:")
+            appendLine("  Package [com.oplus.olc] (abc):")
+            appendLine("    appId=1000")
+            appendLine("    versionName=16.0.63")
+            appendLine("    versionCode=160000063 minSdk=34 targetSdk=36")
+            appendLine("    codePath=/system_ext/app/Olc")
+            appendLine("    flags=[ SYSTEM HAS_CODE PERSISTENT ALLOW_CLEAR_USER_DATA ]")
+            appendLine("    User 0: installed=true enabled=0")
+            appendLine("  Package [com.coloros.regservice] (def):")
+            appendLine("    appId=10164")
+            appendLine("    versionName=16.0.1")
+            appendLine("    versionCode=160000001 minSdk=34 targetSdk=36")
+            appendLine("    codePath=/product/app/RegService")
+            appendLine("    flags=[ SYSTEM HAS_CODE ALLOW_CLEAR_USER_DATA ]")
+            appendLine("    User 0: installed=true enabled=0")
+            appendLine("Hidden system packages:")
+        }
+        val executor = FakePackageExecutor(
+            onExecute = { args ->
+                if (args == listOf("list", "users")) PackageShellResult(0, usersOutput())
+                else PackageShellResult(1, "")
+            },
+            onDump = { args ->
+                if (args == listOf("p")) PackageShellResult(0, batchDump)
+                else PackageShellResult(1, "")
+            },
+        )
+
+        val snapshot = PackageCommands(executor).scan(0, listOf(persistentEntry, normalEntry), null)
+
+        val olc = snapshot.packages.first { it.entry.packageName == "com.oplus.olc" }
+        val reg = snapshot.packages.first { it.entry.packageName == "com.coloros.regservice" }
+        assertTrue(olc.isPersistent)
+        assertFalse(reg.isPersistent)
+    }
 }

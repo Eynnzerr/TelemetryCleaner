@@ -222,6 +222,7 @@
     <string name="confirm_restore">恢复组件</string>
     <string name="uninstall_description">将卸载所选空间中的组件并清除组件数据。</string>
     <string name="confirm_uninstall_last_apk_warning">卸载后无法恢复（将移除设备上最后一份 APK）</string>
+    <string name="confirm_freeze_persistent_warning">带有 PERSISTENT 常驻标记，仅冻结后系统仍可能立即拉起进程，建议改用「卸载」</string>
     <string name="restore_description">已停用或已隐藏的组件将恢复启用，已卸载的组件将用设备上保留的 APK 恢复。</string>
     <string name="cancel">取消</string>
     <string name="done">完成</string>
