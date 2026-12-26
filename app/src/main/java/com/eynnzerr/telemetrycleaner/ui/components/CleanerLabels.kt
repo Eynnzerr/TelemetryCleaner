@@ -34,6 +34,14 @@ internal fun PrivilegeConnection.statusLabel(): Int = when (backend) {
         PrivilegeStatus.READY -> R.string.root_connected
         PrivilegeStatus.ERROR -> R.string.root_error
     }
+    PrivilegeBackend.ADB -> when (status) {
+        PrivilegeStatus.MISSING -> R.string.adb_not_paired
+        PrivilegeStatus.STOPPED -> R.string.adb_disconnected
+        PrivilegeStatus.PERMISSION_REQUIRED -> R.string.adb_pairing_required
+        PrivilegeStatus.CONNECTING -> R.string.adb_connecting
+        PrivilegeStatus.READY -> R.string.adb_connected
+        PrivilegeStatus.ERROR -> R.string.adb_error
+    }
 }
 
 /** Localizes ColorOS's built-in clone label while preserving custom user names. */

@@ -90,6 +90,7 @@ dependencies {
     implementation(libs.dhizuku.api)
     implementation(libs.hiddenapibypass)
     implementation(libs.libsu.core)
+    implementation(libs.conscrypt.android)
     implementation(libs.kotlinx.serialization.core)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

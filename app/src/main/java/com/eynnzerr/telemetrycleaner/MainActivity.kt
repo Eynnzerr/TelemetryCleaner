@@ -2,6 +2,7 @@ package com.eynnzerr.telemetrycleaner
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -102,6 +103,20 @@ class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) lifecycleScope.launch {
             AutoCleanupService.startIfEnabled(this@MainActivity, settings, refreshNotification = true)
+        }
+    }
+
+    /** Pairing code held while the Android 17 local network permission is requested. */
+    private var pendingAdbPairCode: String? = null
+
+    /** Android 17 requires local network access for mDNS and LAN connections. */
+    private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val code = pendingAdbPairCode
+        pendingAdbPairCode = null
+        if (granted && code != null) {
+            cleanerViewModel.pairAdb(code)
+        } else if (!granted) {
+            Toast.makeText(this, R.string.adb_local_network_denied, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -216,6 +231,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onOpenProject = { openLink(GITHUB_PROJECT_URL) },
                                 onBack = goBack,
+                                onPairAdb = ::pairAdb,
+                                onOpenWirelessDebugging = ::openWirelessDebugging,
+                                onSetAdbPort = cleanerViewModel::setAdbFixedPort,
                             )
                             currentSettings.releaseResult?.let { result ->
                                 ReleaseCheckDialog(
@@ -252,6 +270,37 @@ class MainActivity : ComponentActivity() {
                     },
                 )
             }
+        }
+    }
+
+    /** Opens the OEM Wireless debugging page directly when present, else Developer options. */
+    private fun openWirelessDebugging() {
+        val direct = Intent().setComponent(
+            ComponentName("com.android.settings", "com.android.settings.Settings\$WirelessDebuggingActivity"),
+        )
+        try {
+            startActivity(direct)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            } catch (_: ActivityNotFoundException) {
+                openLink(GITHUB_PROJECT_URL)
+            } catch (_: SecurityException) {
+                openLink(GITHUB_PROJECT_URL)
+            }
+        } catch (_: SecurityException) {
+            openLink(GITHUB_PROJECT_URL)
+        }
+    }
+
+    /** Requests the local network permission before starting the pairing discovery. */
+    private fun pairAdb(code: String) {
+        val permission = "android.permission.ACCESS_LOCAL_NETWORK"
+        if (Build.VERSION.SDK_INT >= 37 && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            pendingAdbPairCode = code
+            localNetworkPermission.launch(permission)
+        } else {
+            cleanerViewModel.pairAdb(code)
         }
     }
 

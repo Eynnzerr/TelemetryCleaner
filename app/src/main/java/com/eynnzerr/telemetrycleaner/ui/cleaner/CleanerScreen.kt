@@ -112,11 +112,17 @@ fun CleanerScreen(
                 item(key = "summary") {
                     Box(Modifier.padding(bottom = 10.dp)) { SummaryCard(state, onIntent) }
                 }
-                val shizuku = state.connection.backend == PrivilegeBackend.SHIZUKU
-                if (shizuku && state.connection.status != PrivilegeStatus.READY &&
+                val backend = state.connection.backend
+                if (backend != PrivilegeBackend.ROOT && state.connection.status != PrivilegeStatus.READY &&
                     state.connection.status != PrivilegeStatus.CONNECTING
                 ) {
-                    item(key = "setup") { SetupLink { onOpenGuide(false) } }
+                    item(key = "setup") {
+                        if (backend == PrivilegeBackend.ADB) {
+                            SetupLink(title = R.string.adb_pairing_title) { onOpenSettings() }
+                        } else {
+                            SetupLink { onOpenGuide(false) }
+                        }
+                    }
                 }
                 state.error?.let { error ->
                     item(key = "error") {

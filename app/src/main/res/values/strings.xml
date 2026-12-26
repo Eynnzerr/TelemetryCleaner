@@ -91,6 +91,24 @@
     <string name="dhizuku_results_ready_message">Close this sheet and try the main-space operation again.</string>
     <string name="backend_shizuku">Shizuku</string>
     <string name="backend_root">Root</string>
+    <string name="backend_adb">ADB</string>
+    <string name="adb_not_paired">ADB not paired</string>
+    <string name="adb_disconnected">ADB disconnected</string>
+    <string name="adb_pairing_required">Pair ADB</string>
+    <string name="adb_connecting">Connecting ADB</string>
+    <string name="adb_connected">ADB connected</string>
+    <string name="adb_error">ADB connection failed</string>
+    <string name="adb_pairing_title">Pair phone ADB</string>
+    <string name="adb_pairing_description">Use Wireless debugging on this phone. No Shizuku required.</string>
+    <string name="adb_pairing_dialog_title">Pair Wireless debugging</string>
+    <string name="adb_pairing_steps">1. Open Settings → Developer options → Wireless debugging, and turn it on.\n2. Tap “Pair device with pairing code” and keep that dialog open.\n3. Enter the 6-digit code below and tap Pair.\nAfter pairing the phone reconnects automatically, including after Wireless debugging is turned off, until the phone restarts.</string>
+    <string name="adb_pairing_code">6-digit pairing code</string>
+    <string name="adb_pairing_action">Pair and connect</string>
+    <string name="adb_open_wireless_debugging">Open Wireless debugging</string>
+    <string name="adb_fixed_port_label">Fixed ADB port (blank = automatic)</string>
+    <string name="adb_fixed_port_hint">Automatic adopts an existing fixed port; otherwise it picks a free port in 40000–49999. A manual value forces that port.</string>
+    <string name="adb_fixed_port_save">Save port</string>
+    <string name="adb_local_network_denied">Local network access is required to find the phone over mDNS.</string>
     <string name="use_shizuku">Use Shizuku</string>
     <string name="use_root">Use Root</string>
     <string name="connect_root">Connect to Root</string>
@@ -150,6 +168,8 @@
     <string name="auto_cleanup_starting">Starting automatic cleanup…</string>
     <string name="auto_cleanup_waiting_for_shizuku">Waiting for Shizuku and authorization</string>
     <string name="auto_cleanup_waiting_for_root">Open Telemetry Cleaner to connect to Root</string>
+    <string name="auto_cleanup_waiting_for_adb">Waiting for the ADB connection</string>
+    <string name="adb_setup_hint">Open Settings and pair phone ADB to use this access method.</string>
     <string name="auto_cleanup_checking">Checking for carrier components…</string>
     <string name="auto_cleanup_monitoring">Waiting for the next check</string>
     <string name="auto_cleanup_check_failed">Some checks or removals failed. Automatic cleanup will retry.</string>

@@ -70,7 +70,7 @@ internal data class CleanerPreferences(
 
 /** The foreground service's current availability and most recent check state. */
 internal enum class AutoCleanupStatus {
-    OFF, STARTING, WAITING_FOR_SHIZUKU, WAITING_FOR_ROOT, CHECKING, MONITORING, NO_SPACES, CHECK_FAILED, START_FAILED
+    OFF, STARTING, WAITING_FOR_SHIZUKU, WAITING_FOR_ROOT, WAITING_FOR_ADB, CHECKING, MONITORING, NO_SPACES, CHECK_FAILED, START_FAILED
 }
 
 /** Persists cleaner settings and exposes the live service status. */
@@ -92,11 +92,9 @@ internal class CleanerSettings(
                 autoCleanupIntervalMinutes = saved[AUTO_CLEANUP_INTERVAL_MINUTES]?.takeIf { it > 0 }
                     ?: DEFAULT_AUTO_CLEANUP_INTERVAL_MINUTES,
                 dhizukuFallbackEnabled = saved[DHIZUKU_FALLBACK_ENABLED] ?: false,
-                privilegeBackend = if (saved[PRIVILEGE_BACKEND] == PrivilegeBackend.ROOT.name) {
-                    PrivilegeBackend.ROOT
-                } else {
-                    PrivilegeBackend.SHIZUKU
-                },
+                privilegeBackend = PrivilegeBackend.entries.firstOrNull {
+                    it.name == saved[PRIVILEGE_BACKEND]
+                } ?: PrivilegeBackend.SHIZUKU,
                 removals = saved[MANUAL_REMOVALS].orEmpty(),
                 customPackageNames = saved[CUSTOM_PACKAGES].orEmpty() - PackageDirectory.variants.keys,
             )

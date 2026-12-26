@@ -7,14 +7,19 @@ import androidx.annotation.MainThread
 import com.eynnzerr.telemetrycleaner.data.PrivilegeBackend
 import com.eynnzerr.telemetrycleaner.data.PrivilegeConnection
 import com.eynnzerr.telemetrycleaner.data.PrivilegeStatus
+import com.eynnzerr.telemetrycleaner.data.packagemanager.adb.AdbShellExecutor
+import com.eynnzerr.telemetrycleaner.data.packagemanager.adb.AdbWirelessConnection
 import com.eynnzerr.telemetrycleaner.data.preferences.CleanerSettings
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,6 +48,18 @@ internal class PrivilegeSessionManager(
     /** The process-local Root session, replaced while holding [packageMutex]. */
     private var rootExecutor: RootPackageExecutor? = null
 
+    /** This phone's Wireless debugging pairing and ADB shell transport. */
+    private val adbConnection = AdbWirelessConnection(appContext)
+
+    /** The active ADB shell, replaced while holding [packageMutex]. */
+    private var adbExecutor: AdbShellExecutor? = null
+
+    /** Reconnects and checks the ADB transport while this backend stays selected. */
+    private var adbKeepAlive: Job? = null
+
+    /** Serializes ADB connection attempts and pairing. */
+    private val adbConnectMutex = Mutex()
+
     /** Prevents Shizuku callbacks from publishing a connection before loading the saved backend. */
     private var selectionLoaded = false
 
@@ -65,6 +82,7 @@ internal class PrivilegeSessionManager(
         val backend = settings.readPreferences().privilegeBackend
         selectionLoaded = true
         mutableConnection.value = disconnectedConnection(backend)
+        if (backend == PrivilegeBackend.ADB) connectAdb()
     }
 
     init {
@@ -83,6 +101,9 @@ internal class PrivilegeSessionManager(
             PrivilegeBackend.ROOT -> if (current.status == PrivilegeStatus.READY && rootExecutor?.isAlive() != true) {
                 mutableConnection.compareAndSet(current, current.copy(status = PrivilegeStatus.STOPPED))
             }
+            PrivilegeBackend.ADB -> if (current.status != PrivilegeStatus.CONNECTING) {
+                connectionScope.launch { connectAdb() }
+            }
         }
     }
 
@@ -96,6 +117,10 @@ internal class PrivilegeSessionManager(
                         if (!settings.setPrivilegeBackend(backend)) return@withContext false
                         val previousRoot = rootExecutor
                         rootExecutor = null
+                        adbKeepAlive?.cancel()
+                        adbKeepAlive = null
+                        adbExecutor = null
+                        adbConnection.close()
                         mutableConnection.value = disconnectedConnection(backend)
                         previousRoot?.close()
                         true
@@ -104,6 +129,7 @@ internal class PrivilegeSessionManager(
                 if (!saved) return@backendChange false
             }
             if (backend == PrivilegeBackend.ROOT) connectRoot()
+            if (backend == PrivilegeBackend.ADB) connectAdb()
             true
         }
     }
@@ -121,6 +147,7 @@ internal class PrivilegeSessionManager(
                     refreshConnection()
                 }
             }
+            PrivilegeBackend.ADB -> connectAdb()
         }
     }
 
@@ -133,12 +160,24 @@ internal class PrivilegeSessionManager(
             val executor = when (current.backend) {
                 PrivilegeBackend.SHIZUKU -> PackageBinder
                 PrivilegeBackend.ROOT -> rootExecutor
+                PrivilegeBackend.ADB -> adbExecutor
             }
             try {
                 check(current.status == PrivilegeStatus.READY && executor != null)
-                operation(PackageCommands(executor), current.backend)
+                operation(
+                    PackageCommands(
+                        executor,
+                        detectSuspended = current.backend == PrivilegeBackend.ADB,
+                    ),
+                    current.backend,
+                )
             } finally {
                 if (current.status == PrivilegeStatus.READY && executor is RootPackageExecutor && !executor.isAlive()) {
+                    mutableConnection.compareAndSet(current, current.copy(status = PrivilegeStatus.STOPPED))
+                }
+                if (current.status == PrivilegeStatus.READY && executor is AdbShellExecutor &&
+                    !adbConnection.isAlive(executor)
+                ) {
                     mutableConnection.compareAndSet(current, current.copy(status = PrivilegeStatus.STOPPED))
                 }
             }
@@ -152,6 +191,105 @@ internal class PrivilegeSessionManager(
     fun currentUid(backend: PrivilegeBackend): Int? = when (backend) {
         PrivilegeBackend.SHIZUKU -> runCatching { Shizuku.getUid().takeIf { it >= 0 } }.getOrNull()
         PrivilegeBackend.ROOT -> 0
+        PrivilegeBackend.ADB -> 2000
+    }
+
+    /** Pairs this phone's Wireless debugging server with the code shown by Android. */
+    suspend fun pairAdb(code: String) {
+        loadSelection.join()
+        adbConnectMutex.withLock {
+            if (connection.value.backend != PrivilegeBackend.ADB) return@withLock
+            mutableConnection.value = connection.value.copy(status = PrivilegeStatus.CONNECTING)
+            val paired = withContext(Dispatchers.IO) { adbConnection.pair(code) }
+            if (!paired) {
+                mutableConnection.value = connection.value.copy(status = PrivilegeStatus.ERROR)
+                return@withLock
+            }
+            val executor = withContext(Dispatchers.IO) { adbConnection.connect() }
+            packageMutex.withLock { adbExecutor = executor }
+            mutableConnection.value = connection.value.copy(
+                status = if (executor != null) PrivilegeStatus.READY else PrivilegeStatus.STOPPED,
+            )
+            if (adbConnection.isPaired()) startAdbKeepAlive()
+        }
+    }
+
+    /** Saves a manual ADB fixed port; null restores automatic port selection. */
+    suspend fun setAdbFixedPort(port: Int?) {
+        adbConnection.setFixedPort(port)
+        if (connection.value.backend == PrivilegeBackend.ADB) connectAdb()
+    }
+
+    /** Opens the ADB transport in the background and publishes its state. */
+    @MainThread
+    private fun connectAdb() {
+        if (!selectionLoaded || connection.value.backend != PrivilegeBackend.ADB) return
+        connectionScope.launch {
+            adbConnectMutex.withLock {
+                if (connection.value.backend != PrivilegeBackend.ADB) return@withLock
+                if (connection.value.status == PrivilegeStatus.CONNECTING) return@withLock
+                mutableConnection.value = connection.value.copy(status = PrivilegeStatus.CONNECTING)
+                val executor = withContext(Dispatchers.IO) {
+                    runCatching { adbConnection.connect() }
+                        .onFailure { Log.w(TAG, "ADB connect attempt failed", it) }
+                        .getOrNull()
+                }
+                packageMutex.withLock {
+                    if (connection.value.backend != PrivilegeBackend.ADB) {
+                        withContext(Dispatchers.IO) { adbConnection.close() }
+                        return@withLock
+                    }
+                    adbExecutor = executor
+                    val status = when {
+                        executor != null -> PrivilegeStatus.READY
+                        !adbConnection.isSupported() -> PrivilegeStatus.MISSING
+                        !adbConnection.isPaired() -> PrivilegeStatus.PERMISSION_REQUIRED
+                        else -> PrivilegeStatus.STOPPED
+                    }
+                    mutableConnection.value = connection.value.copy(status = status)
+                }
+                if (adbConnection.isPaired()) startAdbKeepAlive()
+            }
+        }
+    }
+
+    /** Periodically verifies the ADB transport and reconnects while this backend is selected. */
+    private fun startAdbKeepAlive() {
+        adbKeepAlive?.cancel()
+        adbKeepAlive = connectionScope.launch {
+            while (isActive) {
+                val state = connection.value
+                if (state.backend != PrivilegeBackend.ADB) return@launch
+                delay(if (state.status == PrivilegeStatus.READY) READY_CHECK_INTERVAL_MS else RETRY_INTERVAL_MS)
+                if (connection.value.backend != PrivilegeBackend.ADB) return@launch
+                when (connection.value.status) {
+                    PrivilegeStatus.READY -> {
+                        val executor = adbExecutor
+                        val alive = executor != null && withContext(Dispatchers.IO) {
+                            adbConnection.isAlive(executor)
+                        }
+                        if (!alive) {
+                            Log.i(TAG, "ADB keepalive lost the transport")
+                            withContext(Dispatchers.IO) { adbConnection.close() }
+                            packageMutex.withLock { if (adbExecutor === executor) adbExecutor = null }
+                            mutableConnection.value = connection.value.copy(status = PrivilegeStatus.STOPPED)
+                        }
+                    }
+                    PrivilegeStatus.STOPPED, PrivilegeStatus.ERROR -> {
+                        if (!adbConnection.isPaired()) continue
+                        val executor = withContext(Dispatchers.IO) {
+                            runCatching { adbConnection.connect() }.getOrNull()
+                        }
+                        if (executor != null) {
+                            Log.i(TAG, "ADB reconnect succeeded")
+                            packageMutex.withLock { adbExecutor = executor }
+                            mutableConnection.value = connection.value.copy(status = PrivilegeStatus.READY)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
     }
 
     /** Opens one Root session outside the package lock so authorization cannot hold up an operation. */
@@ -187,7 +325,15 @@ internal class PrivilegeSessionManager(
     private fun disconnectedConnection(backend: PrivilegeBackend): PrivilegeConnection =
         PrivilegeConnection(
             backend,
-            if (backend == PrivilegeBackend.SHIZUKU) shizukuStatus() else PrivilegeStatus.STOPPED,
+            when (backend) {
+                PrivilegeBackend.SHIZUKU -> shizukuStatus()
+                PrivilegeBackend.ROOT -> PrivilegeStatus.STOPPED
+                PrivilegeBackend.ADB -> when {
+                    !adbConnection.isSupported() -> PrivilegeStatus.MISSING
+                    !adbConnection.isPaired() -> PrivilegeStatus.PERMISSION_REQUIRED
+                    else -> PrivilegeStatus.STOPPED
+                }
+            },
         )
 
     /** Resolves the current Shizuku connection and permission state. */
@@ -219,5 +365,7 @@ internal class PrivilegeSessionManager(
 
         val SHIZUKU_PACKAGES = listOf("moe.shizuku.privileged.api", "af.shizuku.plus.api")
         const val PERMISSION_REQUEST = 31
+        const val READY_CHECK_INTERVAL_MS = 30_000L
+        const val RETRY_INTERVAL_MS = 15_000L
     }
 }

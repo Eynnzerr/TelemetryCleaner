@@ -3,7 +3,7 @@ package com.eynnzerr.telemetrycleaner.data
 import androidx.annotation.StringRes
 
 /** The user's choice of how to authorize package operations. */
-enum class PrivilegeBackend { SHIZUKU, ROOT }
+enum class PrivilegeBackend { SHIZUKU, ROOT, ADB }
 
 /** The availability of the selected package operation backend. */
 enum class PrivilegeStatus {

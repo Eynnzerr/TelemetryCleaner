@@ -238,8 +238,11 @@ class AutoCleanupService : Service() {
                     checkPackages(cleaner, connection.backend)
                 } else {
                     publish(
-                        if (connection.backend == PrivilegeBackend.ROOT) AutoCleanupStatus.WAITING_FOR_ROOT
-                        else AutoCleanupStatus.WAITING_FOR_SHIZUKU,
+                        when (connection.backend) {
+                            PrivilegeBackend.ROOT -> AutoCleanupStatus.WAITING_FOR_ROOT
+                            PrivilegeBackend.ADB -> AutoCleanupStatus.WAITING_FOR_ADB
+                            PrivilegeBackend.SHIZUKU -> AutoCleanupStatus.WAITING_FOR_SHIZUKU
+                        },
                     )
                 }
                 if (!awaitNextCheck()) return@collectLatest
