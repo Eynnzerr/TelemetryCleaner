@@ -2,11 +2,15 @@ package com.eynnzerr.telemetrycleaner.data.packagemanager.adb
 
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.security.SecureRandom
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -82,6 +86,10 @@ internal class AdbWirelessConnection(private val context: Context) {
     /** Remembers the port chosen for the fixed listener. */
     fun close() = Unit
 
+    /** Last time the loopback fallback ran, to avoid scanning on every short retry. */
+    private var lastLocalProbeAt = 0L
+    private val localProbeLock = Any()
+
     /** Saves a manual fixed port; null restores automatic selection. */
     fun setFixedPort(port: Int?) {
         preferences.edit().putInt(FIXED_PORT, port ?: 0).remove(PORT).apply()
@@ -100,18 +108,31 @@ internal class AdbWirelessConnection(private val context: Context) {
             Log.i(TAG, "remembered legacy port $remembered unavailable")
         }
 
+        val rememberedTls = preferences.getInt(TLS_PORT, 0)
+        if (rememberedTls > 0 && isWirelessDebuggingEnabled()) {
+            val executor = tlsExecutor(material, rememberedTls)
+            if (executor.ping()) {
+                Log.i(TAG, "connected on remembered TLS port $rememberedTls")
+                return executor
+            }
+            Log.i(TAG, "remembered TLS port $rememberedTls unavailable")
+        }
+
         // Wireless debugging is enabled: find its current TLS port and connect.
         val service = AdbMdns.findService(
             context = context,
             serviceType = AdbMdns.CONNECT_SERVICE,
             timeoutMillis = CONNECT_DISCOVERY_TIMEOUT_MS,
             localOnly = true,
-        ) ?: run {
+        ) ?: localTlsService(material) ?: run {
             Log.i(TAG, "no wireless debugging connect service")
             return null
         }
         Log.i(TAG, "TLS service ${service.name} at ${service.host}:${service.port}")
-        val probeClient = tlsClient(material, service.port)
+        val probeClient = openTlsClient(material, service.port) ?: run {
+            Log.i(TAG, "TLS connection failed after scan/resolve")
+            return null
+        }
         val probe = try {
             probeClient.shellV2(
                 "getprop service.adb.tcp.port; echo ---; cat /proc/net/tcp /proc/net/tcp6 2>/dev/null",
@@ -147,9 +168,10 @@ internal class AdbWirelessConnection(private val context: Context) {
         val port = manual ?: findFreePort()
         Log.i(TAG, "switching adbd to legacy port $port")
         runCatching { probeClient.close() }
-        val switchClient = runCatching { tlsClient(material, service.port) }.getOrNull()
+        val switchClient = openTlsClient(material, service.port)
         if (switchClient != null) {
             runCatching { switchClient.requestTcpip(port) }
+                .onFailure { Log.i(TAG, "tcpip switch failed: ${it.message}") }
             runCatching { switchClient.close() }
         }
         repeat(LEGACY_CONNECT_ATTEMPTS) { attempt ->
@@ -160,6 +182,15 @@ internal class AdbWirelessConnection(private val context: Context) {
                 return it
             }
         }
+        // Some Android 13 ROMs accept TLS connections but never create the legacy listener.
+        // Keep using the authenticated TLS port (Wireless debugging remains on).
+        val tlsExecutor = tlsExecutor(material, service.port)
+        if (tlsExecutor.ping()) {
+            preferences.edit().putInt(TLS_PORT, service.port).apply()
+            Log.i(TAG, "using TLS transport on port ${service.port}")
+            return tlsExecutor
+        }
+        Log.i(TAG, "TLS transport unavailable after legacy switch")
         return null
     }
 
@@ -177,6 +208,84 @@ internal class AdbWirelessConnection(private val context: Context) {
             runCatching { client.close() }
             throw failure
         }
+    }
+
+    /** Retries a TLS connection briefly; adbd can still be tearing down the probe transport. */
+    private suspend fun openTlsClient(material: AdbKeyMaterial, port: Int): AdbClient? {
+        repeat(TLS_CONNECT_ATTEMPTS) { attempt ->
+            try {
+                return tlsClient(material, port)
+            } catch (failure: Exception) {
+                Log.i(TAG, "TLS connect attempt ${attempt + 1} failed: ${failure.message}")
+                if (attempt + 1 < TLS_CONNECT_ATTEMPTS) delay(TLS_RETRY_DELAY_MS)
+            }
+        }
+        return null
+    }
+
+    private fun tlsExecutor(material: AdbKeyMaterial, port: Int): AdbShellExecutor =
+        AdbShellExecutor { tlsClient(material, port) }
+
+    /**
+     * Some ROMs do not publish adbd's TLS port over mDNS (or their NsdService resolves it
+     * incorrectly). Since the backend only talks to this device, probe loopback in the kernel
+     * ephemeral range and keep a port that completes ADB TLS authentication with this app's key.
+     * The normal mDNS path and remembered legacy port are still tried first.
+     */
+    private fun localTlsService(material: AdbKeyMaterial): AdbMdnsService? {
+        if (!isWirelessDebuggingEnabled()) return null
+        synchronized(localProbeLock) {
+            val now = System.currentTimeMillis()
+            if (now - lastLocalProbeAt < LOCAL_PROBE_INTERVAL_MS) return null
+            lastLocalProbeAt = now
+        }
+        for (port in scanLocalPorts()) {
+            val authenticated = runCatching {
+                tlsClient(material, port).close()
+            }.isSuccess
+            if (authenticated) {
+                Log.i(TAG, "local loopback scan found ADB TLS port $port")
+                return AdbMdnsService(
+                    name = "local-loopback",
+                    host = "127.0.0.1",
+                    port = port,
+                    localDevice = true,
+                )
+            }
+        }
+        Log.i(TAG, "local loopback scan found no ADB TLS server")
+        return null
+    }
+
+    private fun isWirelessDebuggingEnabled(): Boolean = runCatching {
+        Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0) == 1
+    }.getOrDefault(true)
+
+    /** Probes localhost only. The TLS server port is assigned from the ephemeral range. */
+    private fun scanLocalPorts(): List<Int> {
+        val openPorts = Collections.synchronizedList(mutableListOf<Int>())
+        val nextPort = AtomicInteger(LOCAL_SCAN_START)
+        val workers = List(LOCAL_SCAN_WORKERS) {
+            Thread {
+                while (true) {
+                    val port = nextPort.getAndIncrement()
+                    if (port > LOCAL_SCAN_END) return@Thread
+                    try {
+                        Socket().use { socket ->
+                            socket.connect(InetSocketAddress("127.0.0.1", port), LOCAL_SCAN_TIMEOUT_MS)
+                        }
+                        openPorts.add(port)
+                    } catch (_: Exception) {
+                        // Closed port; keep probing.
+                    }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+        }
+        workers.forEach { it.join(LOCAL_SCAN_JOIN_MS) }
+        return openPorts.sorted()
     }
 
     /** Builds an executor that opens fresh connections to the plain legacy port on loopback. */
@@ -241,14 +350,23 @@ internal class AdbWirelessConnection(private val context: Context) {
         const val PREFERENCES = "adb_wireless"
         const val PAIRED = "paired"
         const val PORT = "legacy_port"
+        const val TLS_PORT = "tls_port"
         const val FIXED_PORT = "fixed_port"
         const val DEFAULT_LEGACY_PORT = 5555
         const val FREE_PORT_START = 40000
         const val FREE_PORT_RANGE = 10000
         const val FREE_PORT_ATTEMPTS = 32
+        const val LOCAL_SCAN_START = 32768
+        const val LOCAL_SCAN_END = 60999
+        const val LOCAL_SCAN_WORKERS = 64
+        const val LOCAL_SCAN_TIMEOUT_MS = 120
+        const val LOCAL_SCAN_JOIN_MS = 8_000L
+        const val LOCAL_PROBE_INTERVAL_MS = 30_000L
         const val PAIR_DISCOVERY_TIMEOUT_MS = 90_000L
         const val CONNECT_DISCOVERY_TIMEOUT_MS = 5_000L
         const val LEGACY_CONNECT_ATTEMPTS = 4
         const val LEGACY_CONNECT_DELAY_MS = 500L
+        const val TLS_CONNECT_ATTEMPTS = 3
+        const val TLS_RETRY_DELAY_MS = 150L
     }
 }

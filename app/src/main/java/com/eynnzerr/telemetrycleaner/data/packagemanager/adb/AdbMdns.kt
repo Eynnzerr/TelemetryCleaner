@@ -3,7 +3,9 @@ package com.eynnzerr.telemetrycleaner.data.packagemanager.adb
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.util.Log
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -27,6 +29,7 @@ internal data class AdbMdnsService(
 internal object AdbMdns {
     const val PAIRING_SERVICE = "_adb-tls-pairing._tcp"
     const val CONNECT_SERVICE = "_adb-tls-connect._tcp"
+    private const val TAG = "AdbMdns"
 
     /** Resolves the first matching service for up to [timeoutMillis]. */
     suspend fun findService(
@@ -42,6 +45,7 @@ internal object AdbMdns {
             override fun onDiscoveryStarted(regType: String) = Unit
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                Log.i(TAG, "found ${serviceInfo.serviceName} type=${serviceInfo.serviceType}")
                 if (namePrefix != null && !serviceInfo.serviceName.startsWith(namePrefix)) return
                 found.trySend(serviceInfo)
             }
@@ -49,6 +53,7 @@ internal object AdbMdns {
             override fun onServiceLost(serviceInfo: NsdServiceInfo) = Unit
             override fun onDiscoveryStopped(serviceType: String) = Unit
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                Log.w(TAG, "discovery start failed: $errorCode")
                 found.close()
             }
 
@@ -77,6 +82,7 @@ internal object AdbMdns {
                 @Suppress("DEPRECATION")
                 nsd.resolveService(info, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                        Log.w(TAG, "resolve failed for ${serviceInfo.serviceName}: $errorCode")
                         if (continuation.isActive) continuation.resume(null)
                     }
 
@@ -90,9 +96,11 @@ internal object AdbMdns {
                         }
                         val host = (address as? Inet4Address)?.hostAddress ?: address.hostAddress
                         if (host == null) {
+                            Log.w(TAG, "resolved ${serviceInfo.serviceName} without host address")
                             continuation.resume(null)
                             return
                         }
+                        Log.i(TAG, "resolved ${serviceInfo.serviceName} host=$host port=${serviceInfo.port}")
                         continuation.resume(
                             AdbMdnsService(
                                 name = serviceInfo.serviceName,
@@ -114,8 +122,9 @@ internal object AdbMdns {
     private fun isLocal(host: String): Boolean {
         if (host == "127.0.0.1" || host == "::1" || host.equals("localhost", ignoreCase = true)) return true
         return runCatching {
+            val target = InetAddress.getByName(host.substringBefore('%'))
             NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
-                .any { it.hostAddress == host }
+                .any { it.address.contentEquals(target.address) }
         }.getOrDefault(false)
     }
 }
