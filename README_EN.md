@@ -48,7 +48,7 @@ Some firmware versions reject commands to uninstall system apps with errors such
 
 If the firmware still blocks the shell user and **Dhizuku enhancement** is on, TelemetryCleaner retries through the device owner. The request reaches Android's PackageManagerService (PMS) as UID 1000 with the `DELETE_SYSTEM_APP` flag. TelemetryCleaner checks the package state again to confirm the outcome. If the operation fails, the results screen shows the original system error.
 
-The ADB backend shares the same scan, permission, restore, and automatic-cleanup flow. For freezing it first runs the existing `disable-user` command and falls back to `suspend` / `unsuspend` when the ROM rejects it; when command-layer uninstall is refused it starts the same `app_process` helper through the ADB shell; failure diagnostics use the same bounded log query. These fallbacks are enabled only for the ADB backend and leave Shizuku, Root, and Dhizuku behavior unchanged.
+The ADB backend shares the same scan, permission, restore, and automatic-cleanup flow. Freezing keeps the existing `disable-user` behavior; when command-layer uninstall is refused it starts the same `app_process` helper through the ADB shell; failure diagnostics use the same bounded log query. These fallbacks are enabled only for the ADB backend and leave Shizuku, Root, and Dhizuku behavior unchanged.
 
 ### Limitations on protected components
 

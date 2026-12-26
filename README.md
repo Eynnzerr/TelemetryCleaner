@@ -39,7 +39,7 @@ ADB 启动的 Shizuku 以 shell 身份代理 Binder 调用。App 直接请求系
 
 少数 ROM 会在命令层拒绝卸载系统应用，例如返回 `Failure [only root can delete system app for a particular user]`。Shizuku 模式可通过 `app_process` 调用 `IPackageManager.deletePackageAsUser` 再试一次；若开启了「Dhizuku 增强」，在 shell 身份仍被拦截时还会进一步通过 Device Owner 通道尝试（进入 PMS 时身份切换为 `UID 1000` 并携带 `DELETE_SYSTEM_APP`，已在未 Root ColorOS 16/17 的 `com.oplus.olc` 及 vivo/iQOO 的 `com.vivo.devicereg` 真机实测通过，详见 [OLC 保护分析](docs/reports/oplus-olc-protection.md) 与 [机型实测与使用反馈](docs/user-feedback.md)）。App 回读包状态确认结果，失败时结果页保留原始系统错误。 [app_process 兜底实现](app/src/main/java/com/eynnzerr/telemetrycleaner/data/packagemanager/PackageFallback.kt)
 
-ADB 后端复用同一套扫描、权限、恢复与自动清理流程。冻结时先执行原有的 `disable-user`，被 ROM 拒绝后回落到 `suspend` / `unsuspend`；卸载在命令层被拒绝时通过 ADB shell 启动同一个 `app_process` helper；失败诊断日志也与 Shizuku 对齐。以上兜底只在 ADB 后端启用，不改变 Shizuku、Root、Dhizuku 的既有行为。
+ADB 后端复用同一套扫描、权限、恢复与自动清理流程。冻结沿用原有的 `disable-user`；卸载在命令层被拒绝时通过 ADB shell 启动同一个 `app_process` helper；失败诊断日志也与 Shizuku 对齐。以上兜底只在 ADB 后端启用，不改变 Shizuku、Root、Dhizuku 的既有行为。
 
 卸载按选定空间执行，会清除该空间中的组件数据。恢复使用系统保留的 APK。自动清理默认关闭，开启后按配置的周期检查所选空间，并在此前通过本应用在原空间手动卸载过的系统组件重新安装后再次清理。使用 Root 时，设备重启或 App 进程退出后，需在首页重新连接 Root 才会继续自动清理。
 

@@ -19,9 +19,8 @@ third access method, without Shizuku, Root, a PC, or another device.
 
 - Scans, user spaces, permission pages, restore and automatic cleanup reuse the
   existing package command layer.
-- Freeze first uses `cmd package disable-user`; if the ROM rejects it, the ADB
-  backend retries with `cmd package suspend` and treats `suspended=true` as
-  frozen. Restore uses `unsuspend` for such packages.
+- Freeze uses the existing `cmd package disable-user`; no `pm suspend` fallback
+  is used.
 - Uninstall retries through the existing `app_process` helper
   (`PackageUninstaller`), launched by the ADB shell with the installed APK's
   classpath. This bypasses command-line checks only; system-service permission

@@ -36,8 +36,6 @@ internal data class PackageRecord(
     val hasSystemCopy: Boolean?,
     val users: Map<Int, PackageState>,
     val enabledSettings: Map<Int, Int>,
-    /** Spaces where Android reports the package as suspended rather than user-disabled. */
-    val suspendedUsers: Set<Int> = emptySet(),
     /** Whether dump fields positively confirm or deny that an APK still exists on disk, or null if ambiguous. */
     val hasVerifiedApk: Boolean? = null,
     /** The permission details read during an interactive scan. */
@@ -96,8 +94,6 @@ internal class PackageCommands(
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     /** Selects version-dependent command options; injectable for host-side tests. */
     private val sdkInt: Int = Build.VERSION.SDK_INT,
-    /** ADB backend opt-in: show packages suspended by external tools as frozen. */
-    private val detectSuspended: Boolean = false,
 ) {
     /** Resolves the requested directory entries and their states in each visible Android user. */
     suspend fun scan(callerUser: Int, entries: Collection<PackageEntry>, permissionManager: PackageManager?): ScanSnapshot {
@@ -132,7 +128,7 @@ internal class PackageCommands(
                         userDisabledIds = reading.record.enabledSettings.filter { (id, enabled) ->
                             states[id] == PackageState.DISABLED &&
                                 enabled == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
-                        }.keys + reading.record.suspendedUsers,
+                        }.keys,
                     )
                 }
                 PackageReading.Missing -> DetectedPackage(
@@ -309,9 +305,7 @@ internal class PackageCommands(
      * [installExistingThroughDhizuku] retries `RESTORABLE` restoration through DevicePolicyManager
      * when `cmd package install-existing` is blocked.
      * [allowShellUnhide] permits `cmd package unhide` (available in Root mode) to restore a `HIDDEN` package.
-     * [allowShellSuspend] lets the ADB backend fall back to `cmd package suspend` when
-     * `disable-user` is rejected by the ROM. [appProcessApkPath] runs the Shizuku uninstall helper
-     * through the executor's shell instead.
+     * [appProcessApkPath] runs the Shizuku uninstall helper through the executor's shell instead.
      */
     suspend fun change(
         target: ChangeTarget,
@@ -326,7 +320,6 @@ internal class PackageCommands(
         unhideThroughDhizuku: ((String, Int) -> PackageFallbackResult)? = null,
         installExistingThroughDhizuku: ((String, Int) -> PackageFallbackResult)? = null,
         allowShellUnhide: Boolean = false,
-        allowShellSuspend: Boolean = false,
         appProcessApkPath: String? = null,
     ): ChangeOutcome {
         val packageName = target.packageName
@@ -344,11 +337,8 @@ internal class PackageCommands(
             return ChangeOutcome(target, false, ChangeFailure.SpaceStateUnverified)
         }
         val reenable = action == PackageAction.RESTORE && state == PackageState.DISABLED
-        val wasSuspended = target.userId in record.suspendedUsers
         val unhide = action == PackageAction.RESTORE && state == PackageState.HIDDEN
-        if (reenable && !wasSuspended &&
-            record.enabledSettings[target.userId] != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
-        ) {
+        if (reenable && record.enabledSettings[target.userId] != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER) {
             return ChangeOutcome(target, false, ChangeFailure.DisabledBySystem)
         }
         if (action == PackageAction.UNINSTALL &&
@@ -400,8 +390,7 @@ internal class PackageCommands(
             }
             PackageAction.DISABLE -> target.disableCommand()
             PackageAction.RESTORE -> if (reenable) {
-                if (wasSuspended) listOf("unsuspend", "--user", userId, packageName)
-                else listOf("enable", "--user", userId, packageName)
+                listOf("enable", "--user", userId, packageName)
             } else {
                 restoreExistingCommand(userId, packageName)
             }
@@ -415,11 +404,8 @@ internal class PackageCommands(
         val afterRequest = read(packageName)
         val post = readUserState(target, afterRequest)
         val completed = if (reenable) {
-            post == PackageState.INSTALLED && if (wasSuspended) {
-                !afterRequest.isSuspended(target.userId)
-            } else {
+            post == PackageState.INSTALLED &&
                 afterRequest.enabledFor(target.userId) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            }
         } else {
             afterRequest.matches(target, action)
         }
@@ -428,18 +414,6 @@ internal class PackageCommands(
         }
 
         var submitDeniedOnRetry = false
-        if (action == PackageAction.DISABLE && allowShellSuspend && state == PackageState.INSTALLED) {
-            if (canSubmit()) {
-                currentCoroutineContext().ensureActive()
-                executeChange(listOf("suspend", "--user", userId, packageName))
-                val afterSuspend = read(packageName)
-                if (afterSuspend.isSuspended(target.userId)) {
-                    return ChangeOutcome(target, true, null)
-                }
-            } else {
-                submitDeniedOnRetry = true
-            }
-        }
         val postCanUninstall = (post == PackageState.INSTALLED &&
             (!requireVerifiedSystemIdentity || allowDisabledForUninstall || afterRequest.enabledFor(target.userId).isExplicitlyEnabled())) ||
             (allowDisabledForUninstall && (post == PackageState.DISABLED || post == PackageState.HIDDEN))
@@ -711,15 +685,10 @@ internal class PackageCommands(
         return when (action) {
             PackageAction.UNINSTALL -> state == PackageState.RESTORABLE || state == PackageState.NOT_FOUND
             PackageAction.DISABLE -> state == PackageState.DISABLED &&
-                (enabledFor(target.userId) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER ||
-                    isSuspended(target.userId))
+                enabledFor(target.userId) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
             PackageAction.RESTORE -> state == PackageState.INSTALLED || state == PackageState.DISABLED
         }
     }
-
-    /** Whether Android reports a user-level package suspension for this reading. */
-    private fun PackageReading.isSuspended(userId: Int): Boolean =
-        (this as? PackageReading.Found)?.record?.suspendedUsers?.contains(userId) == true
 
     private fun parseDump(
         packageName: String,
@@ -764,20 +733,16 @@ internal class PackageCommands(
         val codePath = fields.firstOrNull { it.startsWith("codePath=") }
             ?.substringAfter('=')?.takeUnless { it.isBlank() || it == "null" }
         val enabledSettings = mutableMapOf<Int, Int>()
-        val suspendedUsers = mutableSetOf<Int>()
         val users = lines.mapNotNull { line ->
             val match = userHeader.matchEntire(line) ?: return@mapNotNull null
             val id = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
             val data = match.groupValues[2]
             val enabled = enabledFlag.find(data)?.groupValues?.get(1)?.toIntOrNull()
             val hidden = hiddenFlag.find(data)?.groupValues?.get(1) == "true"
-            val suspended = detectSuspended && suspendedFlag.find(data)?.groupValues?.get(1) == "true"
             if (enabled != null) enabledSettings[id] = enabled
-            if (suspended) suspendedUsers.add(id)
             val state = when (installedFlag.find(data)?.groupValues?.get(1)) {
                 "true" -> when {
                     hidden -> PackageState.HIDDEN
-                    suspended -> PackageState.DISABLED
                     enabled == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
                         enabled == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER ||
                         enabled == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> PackageState.DISABLED
@@ -812,7 +777,6 @@ internal class PackageCommands(
                 ),
             hasSystemCopy = isSystem.takeIf { flagFields.isNotEmpty() },
             enabledSettings = enabledSettings,
-            suspendedUsers = suspendedUsers,
             hasVerifiedApk = hasVerifiedApk,
             users = if (hasVerifiedApk == true) {
                 users.mapValues { (_, state) -> if (state == PackageState.NOT_FOUND) PackageState.RESTORABLE else state }
@@ -844,7 +808,6 @@ internal class PackageCommands(
         val listedUser = Regex("""^\s*UserInfo\{(\d+):(.*):[a-fA-F0-9]+\}.*$""")
         val installedFlag = Regex("""\binstalled=(true|false)\b""")
         val hiddenFlag = Regex("""\bhidden=(true|false)\b""")
-        val suspendedFlag = Regex("""\bsuspended=(true|false)\b""")
         val enabledFlag = Regex("""\benabled=(\d+)\b""")
         val versionCode = Regex("""^versionCode=(\d+)\b""")
 

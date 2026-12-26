@@ -164,13 +164,7 @@ internal class PrivilegeSessionManager(
             }
             try {
                 check(current.status == PrivilegeStatus.READY && executor != null)
-                operation(
-                    PackageCommands(
-                        executor,
-                        detectSuspended = current.backend == PrivilegeBackend.ADB,
-                    ),
-                    current.backend,
-                )
+                operation(PackageCommands(executor), current.backend)
             } finally {
                 if (current.status == PrivilegeStatus.READY && executor is RootPackageExecutor && !executor.isAlive()) {
                     mutableConnection.compareAndSet(current, current.copy(status = PrivilegeStatus.STOPPED))

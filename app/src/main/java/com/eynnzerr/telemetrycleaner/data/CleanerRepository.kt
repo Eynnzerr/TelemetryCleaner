@@ -436,7 +436,6 @@ class CleanerRepository internal constructor(
                 },
                 installExistingThroughDhizuku = if (allowDhizukuFallback) dhizukuBridge::installExistingPackage else null,
                 allowShellUnhide = backend == PrivilegeBackend.ROOT,
-                allowShellSuspend = backend == PrivilegeBackend.ADB,
                 appProcessApkPath = if (backend == PrivilegeBackend.ADB) fallbackApkPath else null,
             )
         }
