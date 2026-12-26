@@ -52,7 +52,7 @@ internal data class CleanerPreferences(
     val themePalette: ThemePalette = ThemePalette.SYSTEM,
     val autoCleanupIntervalMinutes: Int = DEFAULT_AUTO_CLEANUP_INTERVAL_MINUTES,
     val dhizukuFallbackEnabled: Boolean = false,
-    val privilegeBackend: PrivilegeBackend = PrivilegeBackend.SHIZUKU,
+    val privilegeBackend: PrivilegeBackend = PrivilegeBackend.ADB,
     val customPackageNames: Set<String> = emptySet(),
     /** Stable profile and package pairs removed interactively, even before monitoring is enabled. */
     val removals: Set<String> = emptySet(),
@@ -94,7 +94,7 @@ internal class CleanerSettings(
                 dhizukuFallbackEnabled = saved[DHIZUKU_FALLBACK_ENABLED] ?: false,
                 privilegeBackend = PrivilegeBackend.entries.firstOrNull {
                     it.name == saved[PRIVILEGE_BACKEND]
-                } ?: PrivilegeBackend.SHIZUKU,
+                } ?: PrivilegeBackend.ADB,
                 removals = saved[MANUAL_REMOVALS].orEmpty(),
                 customPackageNames = saved[CUSTOM_PACKAGES].orEmpty() - PackageDirectory.variants.keys,
             )
@@ -133,6 +133,17 @@ internal class CleanerSettings(
             store.data.first()[AUTO_CLEANUP_ENABLED] ?: false
         } catch (failure: IOException) {
             logWarning("Unable to read cleaner settings", failure)
+            null
+        }
+    }
+
+    /** Reads the backend the user explicitly chose, or null to auto-select on launch. */
+    suspend fun readSavedPrivilegeBackend(): PrivilegeBackend? = settingsAccess.withLock {
+        try {
+            val name = store.data.first()[PRIVILEGE_BACKEND] ?: return@withLock null
+            PrivilegeBackend.entries.firstOrNull { it.name == name }
+        } catch (failure: IOException) {
+            logWarning("Unable to read the selected privilege backend", failure)
             null
         }
     }

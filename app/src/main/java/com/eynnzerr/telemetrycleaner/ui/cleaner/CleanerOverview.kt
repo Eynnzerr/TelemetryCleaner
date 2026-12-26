@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 
 package com.eynnzerr.telemetrycleaner.ui.cleaner
 
@@ -22,6 +22,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -265,7 +267,11 @@ private fun summaryPresentation(state: CleanerState): SummaryPresentation {
 
 /** Shows the selected privilege backend, its next action, and the scan summary with expressive color & shape hierarchy. */
 @Composable
-internal fun SummaryCard(state: CleanerState, onIntent: (CleanerIntent) -> Unit) {
+internal fun SummaryCard(
+    state: CleanerState,
+    onIntent: (CleanerIntent) -> Unit,
+    onOpenSettings: () -> Unit = {},
+) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val presentation = summaryPresentation(state)
@@ -368,9 +374,10 @@ internal fun SummaryCard(state: CleanerState, onIntent: (CleanerIntent) -> Unit)
                 )
             }
             if (!presentation.busy && !presentation.ready) {
-                Row(
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     when {
                         presentation.isRoot -> ExpressiveButton(
@@ -383,11 +390,22 @@ internal fun SummaryCard(state: CleanerState, onIntent: (CleanerIntent) -> Unit)
                         ) {
                             onIntent(CleanerIntent.RequestPermission)
                         }
-                        isAdb -> ExpressiveButton(
-                            label = R.string.try_again,
-                            size = ExpressiveButtonSize.SMALL,
+                        isAdb -> if (status == PrivilegeStatus.PERMISSION_REQUIRED ||
+                            status == PrivilegeStatus.MISSING
                         ) {
-                            onIntent(CleanerIntent.RequestPermission)
+                            ExpressiveButton(
+                                label = R.string.use_adb,
+                                size = ExpressiveButtonSize.SMALL,
+                            ) {
+                                onOpenSettings()
+                            }
+                        } else {
+                            ExpressiveButton(
+                                label = R.string.try_again,
+                                size = ExpressiveButtonSize.SMALL,
+                            ) {
+                                onIntent(CleanerIntent.RequestPermission)
+                            }
                         }
                         status == PrivilegeStatus.MISSING -> ExpressiveButton(
                             label = R.string.get_shizuku,
@@ -420,17 +438,27 @@ internal fun SummaryCard(state: CleanerState, onIntent: (CleanerIntent) -> Unit)
                             onIntent(CleanerIntent.Refresh)
                         }
                     }
-                    val alternative = when (backend) {
-                        PrivilegeBackend.ROOT -> PrivilegeBackend.SHIZUKU
-                        PrivilegeBackend.SHIZUKU -> PrivilegeBackend.ROOT
-                        PrivilegeBackend.ADB -> PrivilegeBackend.SHIZUKU
+                    val alternatives = when (backend) {
+                        PrivilegeBackend.ADB -> listOf(PrivilegeBackend.SHIZUKU, PrivilegeBackend.ROOT)
+                        PrivilegeBackend.SHIZUKU -> listOf(PrivilegeBackend.ADB, PrivilegeBackend.ROOT)
+                        PrivilegeBackend.ROOT -> listOf(PrivilegeBackend.ADB, PrivilegeBackend.SHIZUKU)
                     }
-                    TextButton(
-                        onClick = { onIntent(CleanerIntent.SelectBackend(alternative)) },
-                        shapes = ButtonDefaults.shapes(),
-                        colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                    ) {
-                        Text(stringResource(if (backend == PrivilegeBackend.ROOT) R.string.use_shizuku else R.string.use_root))
+                    alternatives.forEach { alternative ->
+                        TextButton(
+                            onClick = { onIntent(CleanerIntent.SelectBackend(alternative)) },
+                            shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                        ) {
+                            Text(
+                                stringResource(
+                                    when (alternative) {
+                                        PrivilegeBackend.ADB -> R.string.use_adb
+                                        PrivilegeBackend.SHIZUKU -> R.string.use_shizuku
+                                        PrivilegeBackend.ROOT -> R.string.use_root
+                                    },
+                                ),
+                            )
+                        }
                     }
                 }
             } else if (!presentation.busy && state.snapshot == null && state.error == null) {

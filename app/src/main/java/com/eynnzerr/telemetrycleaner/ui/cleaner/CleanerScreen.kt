@@ -110,18 +110,16 @@ fun CleanerScreen(
                 verticalArrangement = Arrangement.spacedBy(SegmentedListDefaults.Gap),
             ) {
                 item(key = "summary") {
-                    Box(Modifier.padding(bottom = 10.dp)) { SummaryCard(state, onIntent) }
+                    Box(Modifier.padding(bottom = 10.dp)) {
+                        SummaryCard(state, onIntent, onOpenSettings)
+                    }
                 }
                 val backend = state.connection.backend
-                if (backend != PrivilegeBackend.ROOT && state.connection.status != PrivilegeStatus.READY &&
+                if (backend == PrivilegeBackend.SHIZUKU && state.connection.status != PrivilegeStatus.READY &&
                     state.connection.status != PrivilegeStatus.CONNECTING
                 ) {
                     item(key = "setup") {
-                        if (backend == PrivilegeBackend.ADB) {
-                            SetupLink(title = R.string.adb_pairing_title) { onOpenSettings() }
-                        } else {
-                            SetupLink { onOpenGuide(false) }
-                        }
+                        SetupLink { onOpenGuide(false) }
                     }
                 }
                 state.error?.let { error ->

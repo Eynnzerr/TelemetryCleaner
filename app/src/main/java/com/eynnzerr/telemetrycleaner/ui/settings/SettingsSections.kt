@@ -112,6 +112,7 @@ internal fun PrivilegeBackendSettings(
 ) {
     val enabled = state.activity == CleanerActivity.IDLE && state.connection.status != PrivilegeStatus.CONNECTING
     val showDhizuku = state.connection.backend == PrivilegeBackend.SHIZUKU
+    val backendOrder = listOf(PrivilegeBackend.ADB, PrivilegeBackend.SHIZUKU, PrivilegeBackend.ROOT)
     SettingsGroup(stringResource(R.string.settings_privilege_backend)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -126,7 +127,7 @@ internal fun PrivilegeBackendSettings(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                 ) {
-                    PrivilegeBackend.entries.forEachIndexed { index, backend ->
+                    backendOrder.forEachIndexed { index, backend ->
                         val selected = state.connection.backend == backend
                         val name = when (backend) {
                             PrivilegeBackend.SHIZUKU -> R.string.backend_shizuku
@@ -135,7 +136,7 @@ internal fun PrivilegeBackendSettings(
                         }
                         val shapes = when {
                             index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            index == PrivilegeBackend.entries.lastIndex ->
+                            index == backendOrder.lastIndex ->
                                 ButtonGroupDefaults.connectedTrailingButtonShapes()
                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                         }

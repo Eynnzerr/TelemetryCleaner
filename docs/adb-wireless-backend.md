@@ -26,7 +26,17 @@ third access method, without Shizuku, Root, a PC, or another device.
   classpath. This bypasses command-line checks only; system-service permission
   checks still apply.
 - Failure diagnostics run the same bounded `logcat` query through the shell.
-- Shizuku, Root and Dhizuku paths and their UI behavior are unchanged.
+- Shizuku, Root and Dhizuku operations keep their existing behavior.
+
+## Access selection
+
+- Without a saved user choice, launch probes paired local ADB, installed
+  Shizuku, usable Root, then falls back to local ADB for pairing.
+- Root probing is limited to a foreground process so a boot-time service does
+  not trigger a root-manager prompt. A manually selected backend is persisted.
+- Settings orders the choices as Local ADB, Shizuku, Root. Before a backend is
+  ready, the home card exposes the other backends in the same order; when local
+  ADB needs pairing, its setup action replaces Retry.
 
 ## Known limits
 

@@ -85,7 +85,7 @@ sealed interface CleanerPanel {
  * @property workId Associates scan and operation responses with the request that started them.
  */
 data class CleanerState(
-    val connection: PrivilegeConnection = PrivilegeConnection(PrivilegeBackend.SHIZUKU, PrivilegeStatus.CONNECTING),
+    val connection: PrivilegeConnection = PrivilegeConnection(PrivilegeBackend.ADB, PrivilegeStatus.CONNECTING),
     val snapshot: ScanSnapshot? = null,
     val selectedUserIds: Set<Int> = emptySet(),
     val selectedPackageNames: Set<String> = emptySet(),

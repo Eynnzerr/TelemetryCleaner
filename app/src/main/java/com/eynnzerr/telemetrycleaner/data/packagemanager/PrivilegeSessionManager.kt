@@ -1,7 +1,9 @@
 package com.eynnzerr.telemetrycleaner.data.packagemanager
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Process
 import android.util.Log
 import androidx.annotation.MainThread
 import com.eynnzerr.telemetrycleaner.data.PrivilegeBackend
@@ -65,7 +67,7 @@ internal class PrivilegeSessionManager(
 
     /** Holds the current choice and authorization state as one snapshot. */
     private val mutableConnection = MutableStateFlow(
-        PrivilegeConnection(PrivilegeBackend.SHIZUKU, PrivilegeStatus.CONNECTING),
+        PrivilegeConnection(PrivilegeBackend.ADB, PrivilegeStatus.CONNECTING),
     )
 
     /** The selected backend and its current authorization state. */
@@ -79,11 +81,39 @@ internal class PrivilegeSessionManager(
 
     /** Loads the persisted choice once without requesting Root from a service or boot receiver. */
     private val loadSelection = connectionScope.launch {
-        val backend = settings.readPreferences().privilegeBackend
+        val backend = withContext(Dispatchers.IO) {
+            settings.readSavedPrivilegeBackend() ?: detectInitialBackend()
+        }
         selectionLoaded = true
         mutableConnection.value = disconnectedConnection(backend)
         if (backend == PrivilegeBackend.ADB) connectAdb()
     }
+
+    /**
+     * Picks the lightest setup that is already usable. A manually selected backend is persisted
+     * separately and never arrives here. Root is probed only from a foreground process so a
+     * boot-time service does not trigger a root-manager prompt.
+     */
+    private suspend fun detectInitialBackend(): PrivilegeBackend = withContext(Dispatchers.IO) {
+        when {
+            adbConnection.isSupported() && adbConnection.isPaired() -> PrivilegeBackend.ADB
+            SHIZUKU_PACKAGES.any(::isPackageInstalled) -> PrivilegeBackend.SHIZUKU
+            isAppInForeground() && isRootAvailable() -> PrivilegeBackend.ROOT
+            else -> PrivilegeBackend.ADB
+        }
+    }
+
+    private fun isAppInForeground(): Boolean = runCatching {
+        val info = appContext.getSystemService(ActivityManager::class.java)
+            ?.runningAppProcesses
+            ?.firstOrNull { it.pid == Process.myPid() }
+        info != null && info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }.getOrDefault(false)
+
+    private fun isRootAvailable(): Boolean = runCatching {
+        RootPackageExecutor.open().close()
+        true
+    }.getOrDefault(false)
 
     init {
         Shizuku.addBinderDeadListener(binderDead)

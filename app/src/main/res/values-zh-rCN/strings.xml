@@ -90,7 +90,7 @@
     <string name="dhizuku_results_ready_message">关闭此面板后，可重新尝试主空间操作。</string>
     <string name="backend_shizuku">Shizuku</string>
     <string name="backend_root">Root</string>
-    <string name="backend_adb">ADB</string>
+    <string name="backend_adb">本地 ADB</string>
     <string name="adb_not_paired">ADB 未配对</string>
     <string name="adb_disconnected">ADB 未连接</string>
     <string name="adb_pairing_required">需要配对 ADB</string>
@@ -110,6 +110,7 @@
     <string name="adb_local_network_denied">需要本地网络权限才能通过 mDNS 发现手机。</string>
     <string name="use_shizuku">使用 Shizuku</string>
     <string name="use_root">使用 Root</string>
+    <string name="use_adb">使用本地 ADB</string>
     <string name="connect_root">连接 Root</string>
     <string name="switching_backend">正在切换权限来源…</string>
     <string name="backend_selection_failed">保存权限来源失败，请重试。</string>
