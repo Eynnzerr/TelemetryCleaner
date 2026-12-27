@@ -278,18 +278,22 @@ class MainActivity : ComponentActivity() {
         val direct = Intent().setComponent(
             ComponentName("com.android.settings", "com.android.settings.Settings\$WirelessDebuggingActivity"),
         )
-        try {
-            startActivity(direct)
-        } catch (_: ActivityNotFoundException) {
-            try {
-                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-            } catch (_: ActivityNotFoundException) {
-                openLink(GITHUB_PROJECT_URL)
-            } catch (_: SecurityException) {
-                openLink(GITHUB_PROJECT_URL)
-            }
-        } catch (_: SecurityException) {
+        val opened = tryStartActivity(direct) ||
+            tryStartActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        if (!opened) {
             openLink(GITHUB_PROJECT_URL)
+        }
+    }
+
+    /** Starts a settings intent, returning false when the page is missing or blocked by the ROM. */
+    private fun tryStartActivity(intent: Intent): Boolean {
+        return try {
+            startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
         }
     }
 
