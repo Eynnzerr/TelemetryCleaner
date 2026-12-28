@@ -97,6 +97,7 @@ data class ComponentPermission(
  * @property users The observed installation state keyed by user ID.
  * @property hasVerifiedSystemIdentity Whether Android reports a system package eligible for background checks.
  * @property hasSystemCopy Whether the package flags indicate a system copy, or null if flags are unavailable.
+ * @property isPersistent Whether Android marks this package with the `PERSISTENT` flag (system restarts it even if disabled).
  * @property permissions Requested permissions, or null if declarations could not be read.
  * @property scanIssues Reasons the scanner could not confirm the state, keyed by user ID.
  * @property userDisabledIds Spaces whose package is explicitly disabled by the user and can be re-enabled.
@@ -109,6 +110,7 @@ data class DetectedPackage(
     val users: Map<Int, PackageState>,
     val hasVerifiedSystemIdentity: Boolean,
     val hasSystemCopy: Boolean? = null,
+    val isPersistent: Boolean = false,
     val permissions: List<ComponentPermission>? = null,
     val scanIssues: Map<Int, PackageScanIssue> = emptyMap(),
     val userDisabledIds: Set<Int> = emptySet(),

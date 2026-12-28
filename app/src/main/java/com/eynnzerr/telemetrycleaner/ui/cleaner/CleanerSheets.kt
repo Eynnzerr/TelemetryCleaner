@@ -162,11 +162,17 @@ internal fun CleanerSheetContent(
                     val detected = snapshot?.packages?.firstOrNull { it.entry.packageName == target.packageName }
                     val losesLastApk = uninstall &&
                         detected?.losesApkOnUninstall(targetedUsersByPackage[target.packageName].orEmpty()) == true
+                    val persistentFreeze = panel.action == PackageAction.DISABLE && detected?.isPersistent == true
+                    val warningText = when {
+                        losesLastApk -> stringResource(R.string.confirm_uninstall_last_apk_warning)
+                        persistentFreeze -> stringResource(R.string.confirm_freeze_persistent_warning)
+                        else -> null
+                    }
                     TargetRow(
                         target = target,
                         snapshot = snapshot,
                         shape = segmentedItemShape(index, panel.targets.size),
-                        warningText = if (losesLastApk) stringResource(R.string.confirm_uninstall_last_apk_warning) else null,
+                        warningText = warningText,
                     )
                 }
             }

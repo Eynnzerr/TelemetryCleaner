@@ -36,6 +36,8 @@ internal data class PackageRecord(
     val hasSystemCopy: Boolean?,
     val users: Map<Int, PackageState>,
     val enabledSettings: Map<Int, Int>,
+    /** Whether Android marks this package with `PERSISTENT` in package flags. */
+    val isPersistent: Boolean = false,
     /** Whether dump fields positively confirm or deny that an APK still exists on disk, or null if ambiguous. */
     val hasVerifiedApk: Boolean? = null,
     /** The permission details read during an interactive scan. */
@@ -122,6 +124,7 @@ internal class PackageCommands(
                         users = states,
                         hasVerifiedSystemIdentity = reading.record.hasVerifiedSystemIdentity,
                         hasSystemCopy = reading.record.hasSystemCopy,
+                        isPersistent = reading.record.isPersistent,
                         permissions = reading.record.permissions,
                         scanIssues = states.filterValues { it == PackageState.UNKNOWN }
                             .mapValues { PackageScanIssue.USER_STATE_MISSING },
@@ -715,6 +718,7 @@ internal class PackageCommands(
             .flatMap { it.substringAfter('[').substringBefore(']').trim().split(Regex("""\s+""")) }
             .toSet()
         val isSystem = "SYSTEM" in flags || "UPDATED_SYSTEM_APP" in flags
+        val isPersistent = "PERSISTENT" in flags
         val appId = fields.firstOrNull { it.startsWith("appId=") || it.startsWith("userId=") }
             ?.substringAfter('=')?.toIntOrNull()
         val codePath = fields.firstOrNull { it.startsWith("codePath=") }
@@ -763,6 +767,7 @@ internal class PackageCommands(
                     (appId == 1001 && packageName in PackageDirectory.variants)
                 ),
             hasSystemCopy = isSystem.takeIf { flagFields.isNotEmpty() },
+            isPersistent = isPersistent,
             enabledSettings = enabledSettings,
             hasVerifiedApk = hasVerifiedApk,
             users = if (hasVerifiedApk == true) {
