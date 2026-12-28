@@ -160,6 +160,7 @@ private fun summaryPresentation(state: CleanerState): SummaryPresentation {
     val key = state.summaryStatusKey()
     val (backend, status) = state.connection
     val isRoot = backend == PrivilegeBackend.ROOT
+    val isAdb = backend == PrivilegeBackend.ADB
     val ready = status == PrivilegeStatus.READY
     val busy = state.activity != CleanerActivity.IDLE || status == PrivilegeStatus.CONNECTING
     val installedCount = key.installedCount
@@ -177,21 +178,40 @@ private fun summaryPresentation(state: CleanerState): SummaryPresentation {
         }
         ready && state.error == null -> stringResource(R.string.scan_ready)
         status == PrivilegeStatus.CONNECTING -> stringResource(R.string.scan_preparing)
-        !isRoot && status == PrivilegeStatus.MISSING -> stringResource(R.string.shizuku_missing)
-        !isRoot && status == PrivilegeStatus.STOPPED -> stringResource(R.string.shizuku_stopped)
-        !isRoot && status == PrivilegeStatus.PERMISSION_REQUIRED -> stringResource(R.string.shizuku_permission)
+        !isRoot && !isAdb && status == PrivilegeStatus.MISSING -> stringResource(R.string.shizuku_missing)
+        !isRoot && !isAdb && status == PrivilegeStatus.STOPPED -> stringResource(R.string.shizuku_stopped)
+        !isRoot && !isAdb && status == PrivilegeStatus.PERMISSION_REQUIRED -> stringResource(R.string.shizuku_permission)
+        isAdb && status == PrivilegeStatus.PERMISSION_REQUIRED -> stringResource(R.string.adb_not_paired)
         else -> stringResource(R.string.scan_unavailable)
     }
 
     val subtitle = if (state.activity == CleanerActivity.IDLE) {
         when (status) {
-            PrivilegeStatus.MISSING -> stringResource(if (isRoot) R.string.root_setup_explanation else R.string.setup_explanation)
-            PrivilegeStatus.STOPPED -> if (isRoot) null else stringResource(R.string.start_explanation)
-            PrivilegeStatus.PERMISSION_REQUIRED -> stringResource(
-                if (isRoot) R.string.root_permission_explanation else R.string.permission_explanation,
+            PrivilegeStatus.MISSING -> stringResource(
+                when {
+                    isAdb -> R.string.adb_setup_hint
+                    isRoot -> R.string.root_setup_explanation
+                    else -> R.string.setup_explanation
+                },
             )
-            PrivilegeStatus.CONNECTING -> if (isRoot) null else stringResource(R.string.waiting_for_shizuku)
-            PrivilegeStatus.ERROR -> if (isRoot) stringResource(R.string.root_error_explanation) else null
+            PrivilegeStatus.STOPPED -> when {
+                isAdb -> stringResource(R.string.adb_setup_hint)
+                isRoot -> null
+                else -> stringResource(R.string.start_explanation)
+            }
+            PrivilegeStatus.PERMISSION_REQUIRED -> stringResource(
+                when {
+                    isAdb -> R.string.adb_setup_hint
+                    isRoot -> R.string.root_permission_explanation
+                    else -> R.string.permission_explanation
+                },
+            )
+            PrivilegeStatus.CONNECTING -> if (isRoot || isAdb) null else stringResource(R.string.waiting_for_shizuku)
+            PrivilegeStatus.ERROR -> when {
+                isAdb -> stringResource(R.string.adb_error)
+                isRoot -> stringResource(R.string.root_error_explanation)
+                else -> null
+            }
             PrivilegeStatus.READY -> when {
                 state.snapshot == null && state.error == null -> stringResource(R.string.scan_ready_description)
                 hasIncompleteResults -> stringResource(R.string.summary_scan_incomplete_description)
@@ -245,11 +265,16 @@ private fun summaryPresentation(state: CleanerState): SummaryPresentation {
 
 /** Shows the selected privilege backend, its next action, and the scan summary with expressive color & shape hierarchy. */
 @Composable
-internal fun SummaryCard(state: CleanerState, onIntent: (CleanerIntent) -> Unit) {
+internal fun SummaryCard(
+    state: CleanerState,
+    onIntent: (CleanerIntent) -> Unit,
+    onOpenSettings: () -> Unit = {},
+) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val presentation = summaryPresentation(state)
-    val (_, status) = state.connection
+    val (backend, status) = state.connection
+    val isAdb = backend == PrivilegeBackend.ADB
 
     val (targetContainer, targetContent, targetBadgeBg) = when (presentation.cardTone) {
         SummaryTone.ERROR -> Triple(
@@ -362,6 +387,23 @@ internal fun SummaryCard(state: CleanerState, onIntent: (CleanerIntent) -> Unit)
                         ) {
                             onIntent(CleanerIntent.RequestPermission)
                         }
+                        isAdb -> if (status == PrivilegeStatus.PERMISSION_REQUIRED ||
+                            status == PrivilegeStatus.MISSING
+                        ) {
+                            ExpressiveButton(
+                                label = R.string.use_adb,
+                                size = ExpressiveButtonSize.SMALL,
+                            ) {
+                                onOpenSettings()
+                            }
+                        } else {
+                            ExpressiveButton(
+                                label = R.string.try_again,
+                                size = ExpressiveButtonSize.SMALL,
+                            ) {
+                                onIntent(CleanerIntent.RequestPermission)
+                            }
+                        }
                         status == PrivilegeStatus.MISSING -> ExpressiveButton(
                             label = R.string.get_shizuku,
                             size = ExpressiveButtonSize.SMALL,
@@ -393,13 +435,27 @@ internal fun SummaryCard(state: CleanerState, onIntent: (CleanerIntent) -> Unit)
                             onIntent(CleanerIntent.Refresh)
                         }
                     }
-                    val alternative = if (presentation.isRoot) PrivilegeBackend.SHIZUKU else PrivilegeBackend.ROOT
+                    // Keep the upstream two-button row: one primary action plus one shortcut to
+                    // another backend. All available backends are offered in Settings.
+                    val alternative = when (backend) {
+                        PrivilegeBackend.ADB -> PrivilegeBackend.SHIZUKU
+                        PrivilegeBackend.SHIZUKU -> PrivilegeBackend.ROOT
+                        PrivilegeBackend.ROOT -> PrivilegeBackend.SHIZUKU
+                    }
                     TextButton(
                         onClick = { onIntent(CleanerIntent.SelectBackend(alternative)) },
                         shapes = ButtonDefaults.shapes(),
                         colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
                     ) {
-                        Text(stringResource(if (presentation.isRoot) R.string.use_shizuku else R.string.use_root))
+                        Text(
+                            stringResource(
+                                when (alternative) {
+                                    PrivilegeBackend.ADB -> R.string.use_adb
+                                    PrivilegeBackend.SHIZUKU -> R.string.use_shizuku
+                                    PrivilegeBackend.ROOT -> R.string.use_root
+                                },
+                            ),
+                        )
                     }
                 }
             } else if (!presentation.busy && state.snapshot == null && state.error == null) {

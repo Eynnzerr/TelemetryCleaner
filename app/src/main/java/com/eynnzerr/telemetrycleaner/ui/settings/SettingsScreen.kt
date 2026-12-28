@@ -17,6 +17,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -56,10 +60,15 @@ internal fun SettingsScreen(
     onOpenProject: () -> Unit,
     onBack: () -> Unit,
     onOpenGuide: () -> Unit = {},
+    onPairAdb: (String) -> Unit = {},
+    onStartNotificationPairing: () -> Unit = {},
+    onOpenWirelessDebugging: () -> Unit = {},
+    onSetAdbPort: (Int?) -> Unit = {},
 ) {
     LaunchedEffect(Unit) {
         onRefreshDhizukuStatus()
     }
+    var showAdbPairing by rememberSaveable { mutableStateOf(false) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -93,6 +102,7 @@ internal fun SettingsScreen(
                     onDhizukuFallbackChange = onDhizukuFallbackChange,
                     onRequestDhizukuPermission = onRequestDhizukuPermission,
                     onRefreshDhizukuStatus = onRefreshDhizukuStatus,
+                    onOpenAdbPairing = { showAdbPairing = true },
                 )
                 ScopeSettings(state, onToggleSpace)
                 CleanupSettings(
@@ -115,5 +125,15 @@ internal fun SettingsScreen(
                 )
             }
         }
+    }
+    if (showAdbPairing) {
+        AdbPairingDialog(
+            connection = state.connection,
+            onPair = onPairAdb,
+            onStartNotificationPairing = onStartNotificationPairing,
+            onOpenWirelessDebugging = onOpenWirelessDebugging,
+            onSetPort = onSetAdbPort,
+            onDismiss = { showAdbPairing = false },
+        )
     }
 }

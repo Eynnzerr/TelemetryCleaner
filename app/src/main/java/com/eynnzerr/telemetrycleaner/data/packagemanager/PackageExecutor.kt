@@ -13,4 +13,7 @@ internal interface PackageExecutor {
 
     /** Reads related uninstall log entries when this connection offers that diagnostic. */
     fun systemLog(packageName: String, startedAt: Long): String? = null
+
+    /** Runs a raw shell command when this transport offers one (used for helper fallbacks). */
+    fun shell(command: String): PackageShellResult? = null
 }

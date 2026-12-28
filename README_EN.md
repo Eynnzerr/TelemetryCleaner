@@ -59,6 +59,7 @@ TelemetryCleaner requires **Android 9 (API level 28) or later**. It uses Shizuku
 - **Shizuku** ([Repository](https://github.com/RikkaApps/Shizuku) · [Download](https://github.com/RikkaApps/Shizuku/releases/latest)) — Follow the [Shizuku setup guide](https://shizuku.rikka.app/guide/setup/) to start the service via ADB, then return to TelemetryCleaner and grant access. On Android 11 and later, you can also start Shizuku using wireless debugging.
 - **Dhizuku enhancement** ([Repository](https://github.com/iamr0s/Dhizuku) · [Download](https://github.com/iamr0s/Dhizuku/releases/latest)) — This optional feature works alongside Shizuku. Install Dhizuku, activate it as the device owner, and grant TelemetryCleaner access. Then enable **Dhizuku enhancement** under **Settings → Access method**. If the firmware blocks Shizuku (UID 2000), TelemetryCleaner can automatically retry through Dhizuku using `PackageInstaller` or `DevicePolicyManager`. This works only in the main space (user 0). See the [Dhizuku bridge implementation](app/src/main/java/com/eynnzerr/telemetrycleaner/data/packagemanager/DhizukuBridge.kt).
 - **Root** — Grant Telemetry Cleaner root access in your root manager, then select **Connect to Root** on the home screen. Scans, uninstalls, restores, and automatic cleanup all run through the root session. You don't need to install Shizuku.
+- **ADB (Wireless debugging)** — No Shizuku and no extra computer: choose **ADB** under **Settings → Access method**, turn on this phone's Wireless debugging, and pair once with the 6-digit code. The app generates its own key, discovers ports over mDNS, and keeps/re-establishes the connection. Wireless debugging can be turned off after pairing (the app adopts an existing fixed port, or picks a free port in 40000–49999; a port can also be set in the pairing sheet). [ADB backend implementation](app/src/main/java/com/eynnzerr/telemetrycleaner/data/packagemanager/adb/)
 
 ### How TelemetryCleaner uninstalls components
 
@@ -67,6 +68,10 @@ When started via ADB, Shizuku forwards Binder calls as the Android shell user. T
 Some firmware versions reject commands to uninstall system apps with errors such as `Failure [only root can delete system app for a particular user]`. In Shizuku mode, TelemetryCleaner can [retry once via `app_process`](app/src/main/java/com/eynnzerr/telemetrycleaner/data/packagemanager/PackageFallback.kt) by calling `IPackageManager.deletePackageAsUser`.
 
 If the firmware still blocks the shell user and **Dhizuku enhancement** is on, TelemetryCleaner retries through the device owner. The request reaches Android's PackageManagerService (PMS) as UID 1000 with the `DELETE_SYSTEM_APP` flag. TelemetryCleaner checks the package state again to confirm the outcome. If the operation fails, the results screen shows the original system error.
+
+The ADB backend shares the same scan, permission, restore, and automatic-cleanup flow. Freezing keeps the existing `disable-user` behavior; when command-layer uninstall is refused it starts the same `app_process` helper through the ADB shell; failure diagnostics use the same bounded log query. These fallbacks are enabled only for the ADB backend and leave Shizuku, Root, and Dhizuku capabilities unchanged.
+
+When no access method has been chosen yet, the app selects one on launch in this order: paired local ADB, installed Shizuku, usable Root, then local ADB as the default. A manual choice is saved. Settings lists Local ADB, Shizuku, and Root in that order.
 
 ### Limitations on protected components
 

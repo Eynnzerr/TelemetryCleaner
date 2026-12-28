@@ -10,6 +10,7 @@ internal fun AutoCleanupStatus.label(): Int = when (this) {
     AutoCleanupStatus.STARTING -> R.string.auto_cleanup_starting
     AutoCleanupStatus.WAITING_FOR_SHIZUKU -> R.string.auto_cleanup_waiting_for_shizuku
     AutoCleanupStatus.WAITING_FOR_ROOT -> R.string.auto_cleanup_waiting_for_root
+    AutoCleanupStatus.WAITING_FOR_ADB -> R.string.auto_cleanup_waiting_for_adb
     AutoCleanupStatus.CHECKING -> R.string.auto_cleanup_checking
     AutoCleanupStatus.MONITORING -> R.string.auto_cleanup_monitoring
     AutoCleanupStatus.NO_SPACES -> R.string.scope_empty

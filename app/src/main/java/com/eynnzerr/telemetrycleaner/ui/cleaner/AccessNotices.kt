@@ -14,8 +14,8 @@ import com.eynnzerr.telemetrycleaner.ui.components.PackageInfoCard
 
 /** Makes the startup walkthrough available before the first successful scan. */
 @Composable
-internal fun SetupLink(onOpen: () -> Unit) {
-    TextButton(onClick = onOpen) { Text(stringResource(R.string.guide_title)) }
+internal fun SetupLink(@androidx.annotation.StringRes title: Int = R.string.guide_title, onOpen: () -> Unit) {
+    TextButton(onClick = onOpen) { Text(stringResource(title)) }
 }
 
 /** Explains the scope and limits of the optional bridge for the exact protected targets in a batch. */

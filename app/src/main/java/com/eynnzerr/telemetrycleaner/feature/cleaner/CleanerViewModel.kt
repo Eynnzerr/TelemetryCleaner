@@ -81,6 +81,28 @@ internal class CleanerViewModel(
         messages.trySend(CleanerMessage.Intent(intent))
     }
 
+    /** Pairs this phone's Wireless debugging server and reports through the connection flow. */
+    fun pairAdb(code: String) {
+        viewModelScope.launch {
+            try {
+                repository.pairAdb(code)
+            } catch (_: Exception) {
+                messages.send(CleanerMessage.ConnectionChanged(repository.connection.value))
+            }
+        }
+    }
+
+    /** Saves or clears the ADB fixed port preference. */
+    fun setAdbFixedPort(port: Int?) {
+        viewModelScope.launch {
+            try {
+                repository.setAdbFixedPort(port)
+            } catch (_: Exception) {
+                messages.send(CleanerMessage.ConnectionChanged(repository.connection.value))
+            }
+        }
+    }
+
     /** Removes a custom package from the directory and reports storage failures as an event. */
     fun removeCustomPackage(packageName: String) {
         viewModelScope.launch {

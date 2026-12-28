@@ -22,6 +22,33 @@ internal object PackageFallback {
     /** Printed by [ENTRY_CLASS] when the request returns without a synchronous exception. */
     private const val REQUEST_MARKER = "DELETE_REQUESTED"
 
+    /** Returns the helper output as the same result shape used by the Shizuku fallback. */
+    fun fromOutput(output: String): PackageFallbackResult = PackageFallbackResult(
+        submitted = output.lineSequence().any { it.startsWith(REQUEST_MARKER) },
+        detail = output.trim().take(4_000).ifBlank { "No helper output" },
+    )
+
+    /**
+     * Runs the same helper through a plain shell transport (the local ADB backend) instead of
+     * Shizuku's newProcess. The script is identical so behavior stays comparable.
+     */
+    fun uninstallThroughShell(
+        apkPath: String,
+        packageName: String,
+        userId: Int,
+        expectedVersionCode: Int,
+        execute: (String) -> PackageShellResult?,
+    ): PackageFallbackResult {
+        if (expectedVersionCode < 0) {
+            return PackageFallbackResult(false, "Expected version code unavailable for safe deletion")
+        }
+        val command = "CLASSPATH=${apkPath.shellQuoted()} /system/bin/app_process /system/bin " +
+            "$ENTRY_CLASS ${packageName.shellQuoted()} $userId $expectedVersionCode 2>&1"
+        val result = execute(command)
+            ?: return PackageFallbackResult(false, "Shell transport unavailable")
+        return fromOutput(result.output)
+    }
+
     /**
      * Asks the hidden package manager interface to delete [packageName] for [userId] only when the
      * installed version matches [expectedVersionCode].

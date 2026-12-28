@@ -51,7 +51,7 @@ internal sealed interface AddCustomPackageStatus {
 /** Immutable screen state for [com.eynnzerr.telemetrycleaner.ui.packages.PackageDirectoryScreen]. */
 internal data class PackageDirectoryUiState(
     val customPackageNames: List<String> = emptyList(),
-    val connection: PrivilegeConnection = PrivilegeConnection(PrivilegeBackend.SHIZUKU, PrivilegeStatus.CONNECTING),
+    val connection: PrivilegeConnection = PrivilegeConnection(PrivilegeBackend.ADB, PrivilegeStatus.CONNECTING),
     val addDialogOpen: Boolean = false,
     val input: String = "",
     val status: AddCustomPackageStatus = AddCustomPackageStatus.Idle,

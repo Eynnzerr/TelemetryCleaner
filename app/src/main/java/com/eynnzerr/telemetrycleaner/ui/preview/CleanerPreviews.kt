@@ -482,6 +482,9 @@ private fun SettingsScreenPreview(
         AutoCleanupStatus.WAITING_FOR_ROOT -> CleanerState(
             connection = PrivilegeConnection(PrivilegeBackend.ROOT, PrivilegeStatus.STOPPED),
         )
+        AutoCleanupStatus.WAITING_FOR_ADB -> CleanerState(
+            connection = PrivilegeConnection(PrivilegeBackend.ADB, PrivilegeStatus.STOPPED),
+        )
         AutoCleanupStatus.NO_SPACES -> scan.copy(selectedUserIds = emptySet())
         AutoCleanupStatus.MONITORING -> scan.copy(selectedUserIds = bothSpaces)
         else -> scan

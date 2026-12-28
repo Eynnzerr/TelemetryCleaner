@@ -14,6 +14,8 @@ import com.eynnzerr.telemetrycleaner.data.AndroidUser
 import com.eynnzerr.telemetrycleaner.data.PackageDirectory
 import com.eynnzerr.telemetrycleaner.data.PrivilegeBackend
 import com.eynnzerr.telemetrycleaner.data.ScanSnapshot
+import com.eynnzerr.telemetrycleaner.data.availablePrivilegeBackend
+import android.os.Build
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +54,7 @@ internal data class CleanerPreferences(
     val themePalette: ThemePalette = ThemePalette.SYSTEM,
     val autoCleanupIntervalMinutes: Int = DEFAULT_AUTO_CLEANUP_INTERVAL_MINUTES,
     val dhizukuFallbackEnabled: Boolean = false,
-    val privilegeBackend: PrivilegeBackend = PrivilegeBackend.SHIZUKU,
+    val privilegeBackend: PrivilegeBackend = PrivilegeBackend.ADB,
     val customPackageNames: Set<String> = emptySet(),
     /** Stable profile and package pairs removed interactively, even before monitoring is enabled. */
     val removals: Set<String> = emptySet(),
@@ -70,13 +72,15 @@ internal data class CleanerPreferences(
 
 /** The foreground service's current availability and most recent check state. */
 internal enum class AutoCleanupStatus {
-    OFF, STARTING, WAITING_FOR_SHIZUKU, WAITING_FOR_ROOT, CHECKING, MONITORING, NO_SPACES, CHECK_FAILED, START_FAILED
+    OFF, STARTING, WAITING_FOR_SHIZUKU, WAITING_FOR_ROOT, WAITING_FOR_ADB, CHECKING, MONITORING, NO_SPACES, CHECK_FAILED, START_FAILED
 }
 
 /** Persists cleaner settings and exposes the live service status. */
 internal class CleanerSettings(
     private val store: DataStore<Preferences>,
     private val logWarning: (String, Throwable) -> Unit = { message, failure -> Log.w(TAG, message, failure) },
+    /** Android API level used to hide backends that do not exist there; injectable for tests. */
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
 ) {
     /** Makes a cleanup submission wait for any in-flight settings write. */
     private val settingsAccess = Mutex()
@@ -92,11 +96,9 @@ internal class CleanerSettings(
                 autoCleanupIntervalMinutes = saved[AUTO_CLEANUP_INTERVAL_MINUTES]?.takeIf { it > 0 }
                     ?: DEFAULT_AUTO_CLEANUP_INTERVAL_MINUTES,
                 dhizukuFallbackEnabled = saved[DHIZUKU_FALLBACK_ENABLED] ?: false,
-                privilegeBackend = if (saved[PRIVILEGE_BACKEND] == PrivilegeBackend.ROOT.name) {
-                    PrivilegeBackend.ROOT
-                } else {
-                    PrivilegeBackend.SHIZUKU
-                },
+                privilegeBackend = PrivilegeBackend.entries.firstOrNull {
+                    it.name == saved[PRIVILEGE_BACKEND]
+                } ?: PrivilegeBackend.ADB,
                 removals = saved[MANUAL_REMOVALS].orEmpty(),
                 customPackageNames = saved[CUSTOM_PACKAGES].orEmpty() - PackageDirectory.variants.keys,
             )
@@ -135,6 +137,18 @@ internal class CleanerSettings(
             store.data.first()[AUTO_CLEANUP_ENABLED] ?: false
         } catch (failure: IOException) {
             logWarning("Unable to read cleaner settings", failure)
+            null
+        }
+    }
+
+    /** Reads the backend the user explicitly chose, or null to auto-select on launch. */
+    suspend fun readSavedPrivilegeBackend(): PrivilegeBackend? = settingsAccess.withLock {
+        try {
+            val name = store.data.first()[PRIVILEGE_BACKEND] ?: return@withLock null
+            val backend = PrivilegeBackend.entries.firstOrNull { it.name == name } ?: return@withLock null
+            availablePrivilegeBackend(backend, sdkInt)
+        } catch (failure: IOException) {
+            logWarning("Unable to read the selected privilege backend", failure)
             null
         }
     }

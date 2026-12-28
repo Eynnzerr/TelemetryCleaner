@@ -151,6 +151,7 @@ internal object CleanerReducer {
     private fun PrivilegeConnection.canRequestPermission(): Boolean = when (backend) {
         PrivilegeBackend.SHIZUKU -> status == PrivilegeStatus.PERMISSION_REQUIRED
         PrivilegeBackend.ROOT -> status != PrivilegeStatus.READY && status != PrivilegeStatus.CONNECTING
+        PrivilegeBackend.ADB -> status != PrivilegeStatus.READY && status != PrivilegeStatus.CONNECTING
     }
 
     /** Blocks package actions until the selected backend is saved and any connection attempt finishes. */

@@ -305,6 +305,7 @@ internal class PackageCommands(
      * [installExistingThroughDhizuku] retries `RESTORABLE` restoration through DevicePolicyManager
      * when `cmd package install-existing` is blocked.
      * [allowShellUnhide] permits `cmd package unhide` (available in Root mode) to restore a `HIDDEN` package.
+     * [appProcessApkPath] runs the Shizuku uninstall helper through the executor's shell instead.
      */
     suspend fun change(
         target: ChangeTarget,
@@ -319,6 +320,7 @@ internal class PackageCommands(
         unhideThroughDhizuku: ((String, Int) -> PackageFallbackResult)? = null,
         installExistingThroughDhizuku: ((String, Int) -> PackageFallbackResult)? = null,
         allowShellUnhide: Boolean = false,
+        appProcessApkPath: String? = null,
     ): ChangeOutcome {
         val packageName = target.packageName
         val reading = read(packageName)
@@ -417,12 +419,23 @@ internal class PackageCommands(
             (allowDisabledForUninstall && (post == PackageState.DISABLED || post == PackageState.HIDDEN))
         val fallbackVersionCode = record.versionCode?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt()
         val postVersionMatches = record.versionCode != null && afterRequest.versionCode() == record.versionCode
-        val fallback = if (deleteThroughAppProcess != null && action == PackageAction.UNINSTALL &&
+        val shellFallback = deleteThroughAppProcess == null && appProcessApkPath != null
+        val fallback = if ((deleteThroughAppProcess != null || shellFallback) && action == PackageAction.UNINSTALL &&
             postCanUninstall && postVersionMatches && fallbackVersionCode != null
         ) {
             if (canSubmit()) {
                 currentCoroutineContext().ensureActive()
-                deleteThroughAppProcess(packageName, target.userId, fallbackVersionCode)
+                if (deleteThroughAppProcess != null) {
+                    deleteThroughAppProcess(packageName, target.userId, fallbackVersionCode)
+                } else {
+                    PackageFallback.uninstallThroughShell(
+                        apkPath = appProcessApkPath!!,
+                        packageName = packageName,
+                        userId = target.userId,
+                        expectedVersionCode = fallbackVersionCode,
+                        execute = { command -> executor.shell(command) },
+                    )
+                }
             } else {
                 submitDeniedOnRetry = true
                 null
