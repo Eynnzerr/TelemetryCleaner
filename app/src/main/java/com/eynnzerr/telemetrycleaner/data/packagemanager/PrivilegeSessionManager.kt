@@ -10,6 +10,7 @@ import com.eynnzerr.telemetrycleaner.data.PrivilegeBackend
 import com.eynnzerr.telemetrycleaner.data.PrivilegeConnection
 import com.eynnzerr.telemetrycleaner.data.PrivilegeStatus
 import com.eynnzerr.telemetrycleaner.data.packagemanager.adb.AdbShellExecutor
+import com.eynnzerr.telemetrycleaner.data.packagemanager.adb.AdbPairOutcome
 import com.eynnzerr.telemetrycleaner.data.packagemanager.adb.AdbWirelessConnection
 import com.eynnzerr.telemetrycleaner.data.preferences.CleanerSettings
 import kotlinx.coroutines.Job
@@ -67,7 +68,10 @@ internal class PrivilegeSessionManager(
 
     /** Holds the current choice and authorization state as one snapshot. */
     private val mutableConnection = MutableStateFlow(
-        PrivilegeConnection(PrivilegeBackend.ADB, PrivilegeStatus.CONNECTING),
+        PrivilegeConnection(
+            if (adbConnection.isSupported()) PrivilegeBackend.ADB else PrivilegeBackend.SHIZUKU,
+            PrivilegeStatus.CONNECTING,
+        ),
     )
 
     /** The selected backend and its current authorization state. */
@@ -81,9 +85,9 @@ internal class PrivilegeSessionManager(
 
     /** Loads the persisted choice once without requesting Root from a service or boot receiver. */
     private val loadSelection = connectionScope.launch {
-        val backend = withContext(Dispatchers.IO) {
-            settings.readSavedPrivilegeBackend() ?: detectInitialBackend()
-        }
+        val saved = withContext(Dispatchers.IO) { settings.readSavedPrivilegeBackend() }
+        val backend = saved?.takeIf { it != PrivilegeBackend.ADB || adbConnection.isSupported() }
+            ?: detectInitialBackend()
         selectionLoaded = true
         mutableConnection.value = disconnectedConnection(backend)
         if (backend == PrivilegeBackend.ADB) connectAdb()
@@ -99,7 +103,10 @@ internal class PrivilegeSessionManager(
             adbConnection.isSupported() && adbConnection.isPaired() -> PrivilegeBackend.ADB
             SHIZUKU_PACKAGES.any(::isPackageInstalled) -> PrivilegeBackend.SHIZUKU
             isAppInForeground() && isRootAvailable() -> PrivilegeBackend.ROOT
-            else -> PrivilegeBackend.ADB
+            // Android 9/10 have no Wireless debugging: behave like the pre-ADB app and fall
+            // back to the existing Shizuku flow instead of offering a backend that cannot work.
+            adbConnection.isSupported() -> PrivilegeBackend.ADB
+            else -> PrivilegeBackend.SHIZUKU
         }
     }
 
@@ -140,6 +147,7 @@ internal class PrivilegeSessionManager(
     /** Saves the foreground user's choice and opens Root when selected. */
     suspend fun selectBackend(backend: PrivilegeBackend): Boolean = withContext(Dispatchers.Main.immediate) {
         loadSelection.join()
+        if (backend == PrivilegeBackend.ADB && !adbConnection.isSupported()) return@withContext false
         backendMutex.withLock backendChange@{
             if (connection.value.backend != backend) {
                 val saved = packageMutex.withLock {
@@ -168,6 +176,7 @@ internal class PrivilegeSessionManager(
     suspend fun requestPermission(): Unit = withContext(Dispatchers.Main.immediate) {
         loadSelection.join()
         val current = connection.value
+        if (current.backend == PrivilegeBackend.ADB && !adbConnection.isSupported()) return@withContext
         when (current.backend) {
             PrivilegeBackend.ROOT -> connectRoot()
             PrivilegeBackend.SHIZUKU -> if (current.status == PrivilegeStatus.PERMISSION_REQUIRED) {
@@ -218,28 +227,38 @@ internal class PrivilegeSessionManager(
         PrivilegeBackend.ADB -> 2000
     }
 
-    /** Pairs this phone's Wireless debugging server with the code shown by Android. */
-    suspend fun pairAdb(code: String) {
+    /**
+     * Pairs this phone's Wireless debugging server with the code shown by Android.
+     *
+     * [port] is the pairing port already discovered by the notification service. The return
+     * value distinguishes a rejected code so the notification can ask for it again in place.
+     */
+    suspend fun pairAdb(code: String, port: Int? = null): AdbPairOutcome {
         loadSelection.join()
-        adbConnectMutex.withLock {
-            if (connection.value.backend != PrivilegeBackend.ADB) return@withLock
-            mutableConnection.value = connection.value.copy(status = PrivilegeStatus.CONNECTING)
-            val paired = withContext(Dispatchers.IO) { adbConnection.pair(code) }
-            if (!paired) {
-                mutableConnection.value = connection.value.copy(status = PrivilegeStatus.ERROR)
-                return@withLock
+        if (!adbConnection.isSupported()) return AdbPairOutcome.FAILED
+        return adbConnectMutex.withLock {
+            val onAdb = connection.value.backend == PrivilegeBackend.ADB
+            if (onAdb) mutableConnection.value = connection.value.copy(status = PrivilegeStatus.CONNECTING)
+            val outcome = withContext(Dispatchers.IO) { adbConnection.pair(code, port) }
+            if (outcome != AdbPairOutcome.PAIRED) {
+                if (onAdb) mutableConnection.value = connection.value.copy(status = PrivilegeStatus.ERROR)
+                return@withLock outcome
             }
+            // The user switched away while the notification collected the code; keep their choice.
+            if (!onAdb) return@withLock outcome
             val executor = withContext(Dispatchers.IO) { adbConnection.connect() }
             packageMutex.withLock { adbExecutor = executor }
             mutableConnection.value = connection.value.copy(
                 status = if (executor != null) PrivilegeStatus.READY else PrivilegeStatus.STOPPED,
             )
             if (adbConnection.isPaired()) startAdbKeepAlive()
+            outcome
         }
     }
 
     /** Saves a manual ADB fixed port; null restores automatic port selection. */
     suspend fun setAdbFixedPort(port: Int?) {
+        if (!adbConnection.isSupported()) return
         adbConnection.setFixedPort(port)
         if (connection.value.backend == PrivilegeBackend.ADB) connectAdb()
     }
@@ -247,7 +266,9 @@ internal class PrivilegeSessionManager(
     /** Opens the ADB transport in the background and publishes its state. */
     @MainThread
     private fun connectAdb() {
-        if (!selectionLoaded || connection.value.backend != PrivilegeBackend.ADB) return
+        if (!selectionLoaded || !adbConnection.isSupported() ||
+            connection.value.backend != PrivilegeBackend.ADB
+        ) return
         connectionScope.launch {
             adbConnectMutex.withLock {
                 if (connection.value.backend != PrivilegeBackend.ADB) return@withLock

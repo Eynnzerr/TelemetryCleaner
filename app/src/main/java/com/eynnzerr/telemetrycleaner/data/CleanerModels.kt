@@ -5,6 +5,26 @@ import androidx.annotation.StringRes
 /** The user's choice of how to authorize package operations. */
 enum class PrivilegeBackend { SHIZUKU, ROOT, ADB }
 
+/** Android 11 (API 30) introduced Wireless debugging and adb's TLS pairing service. */
+internal const val ADB_WIRELESS_MIN_SDK = 30
+
+/** Whether the on-device ADB backend exists on this Android API level. */
+internal fun isAdbWirelessSupported(sdkInt: Int): Boolean = sdkInt >= ADB_WIRELESS_MIN_SDK
+
+/**
+ * Returns [backend] when it is available on this API level, or null when it must not be used.
+ * A saved ADB selection from another device is ignored below Android 11.
+ */
+internal fun availablePrivilegeBackend(backend: PrivilegeBackend, sdkInt: Int): PrivilegeBackend? =
+    backend.takeIf { it != PrivilegeBackend.ADB || isAdbWirelessSupported(sdkInt) }
+
+/** Backends offered in selection UI, in display order. ADB is hidden below Android 11. */
+internal fun privilegeBackendChoices(sdkInt: Int): List<PrivilegeBackend> = buildList {
+    if (isAdbWirelessSupported(sdkInt)) add(PrivilegeBackend.ADB)
+    add(PrivilegeBackend.SHIZUKU)
+    add(PrivilegeBackend.ROOT)
+}
+
 /** The availability of the selected package operation backend. */
 enum class PrivilegeStatus {
     MISSING, STOPPED, PERMISSION_REQUIRED, CONNECTING, READY, ERROR

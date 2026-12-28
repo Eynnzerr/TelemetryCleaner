@@ -17,6 +17,7 @@ import com.eynnzerr.telemetrycleaner.data.packagemanager.PackageFallback
 import com.eynnzerr.telemetrycleaner.data.packagemanager.PackageFallbackResult
 import com.eynnzerr.telemetrycleaner.data.packagemanager.PackageLookupResult
 import com.eynnzerr.telemetrycleaner.data.packagemanager.PrivilegeSessionManager
+import com.eynnzerr.telemetrycleaner.data.packagemanager.adb.AdbPairOutcome
 import com.eynnzerr.telemetrycleaner.data.packagemanager.toLookupResult
 import com.eynnzerr.telemetrycleaner.data.preferences.AutoCleanupHistoryStore
 import com.eynnzerr.telemetrycleaner.data.preferences.AutoCleanupRemoval
@@ -151,8 +152,9 @@ class CleanerRepository internal constructor(
     /** Starts the selected authorization flow from the foreground. */
     suspend fun requestPermission() = sessionManager.requestPermission()
 
-    /** Pairs the phone's Wireless debugging server using a one-time code. */
-    suspend fun pairAdb(code: String) = sessionManager.pairAdb(code)
+    /** Pairs the phone's Wireless debugging server using a one-time code and reports the outcome. */
+    internal suspend fun pairAdb(code: String, port: Int? = null): AdbPairOutcome =
+        sessionManager.pairAdb(code, port)
 
     /** Saves the ADB fixed port preference, or clears it for automatic selection. */
     suspend fun setAdbFixedPort(port: Int?) = sessionManager.setAdbFixedPort(port)

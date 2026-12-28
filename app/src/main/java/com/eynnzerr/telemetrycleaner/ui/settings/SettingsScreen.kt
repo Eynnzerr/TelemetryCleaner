@@ -61,6 +61,7 @@ internal fun SettingsScreen(
     onBack: () -> Unit,
     onOpenGuide: () -> Unit = {},
     onPairAdb: (String) -> Unit = {},
+    onStartNotificationPairing: () -> Unit = {},
     onOpenWirelessDebugging: () -> Unit = {},
     onSetAdbPort: (Int?) -> Unit = {},
 ) {
@@ -129,6 +130,7 @@ internal fun SettingsScreen(
         AdbPairingDialog(
             connection = state.connection,
             onPair = onPairAdb,
+            onStartNotificationPairing = onStartNotificationPairing,
             onOpenWirelessDebugging = onOpenWirelessDebugging,
             onSetPort = onSetAdbPort,
             onDismiss = { showAdbPairing = false },

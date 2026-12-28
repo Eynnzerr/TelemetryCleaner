@@ -38,6 +38,15 @@
                 android:value="User-enabled monitoring and removal of known carrier system packages in selected Android profiles." />
         </service>
 
+        <service
+            android:name=".service.AdbPairingService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-initiated pairing of this phone's Wireless debugging service through a notification." />
+        </service>
+
         <receiver
             android:name=".service.AutoCleanupBootReceiver"
             android:exported="false">

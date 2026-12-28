@@ -5,10 +5,25 @@ third access method, without Shizuku, Root, a PC, or another device.
 
 ## Flow
 
-1. Choose **ADB** under **Settings → Access method** and open **Pair phone ADB**.
-2. Turn on Wireless debugging and use **Pair device with pairing code**.
-3. Enter the 6-digit code. The app discovers the pairing service over mDNS,
-   performs SPAKE2 pairing over TLS 1.3, and stores its own per-install RSA key.
+1. Choose **Local ADB** under **Settings → Access method** and open **Pair phone ADB**.
+2. Recommended: tap **Enter code from notification**. The app posts a high-importance
+   notification, opens the system Wireless debugging page, discovers
+   `_adb-tls-pairing._tcp` over mDNS, and adds a notification action with a
+   `RemoteInput` pairing-code field. Turn on Wireless debugging, tap
+   **Pair device with pairing code**, pull down the notification shade, tap
+   **Enter pairing code** in the TelemetryCleaner pairing notification, and send
+   the 6-digit code. Some notification shades keep action buttons collapsed; the
+   notification and dialog steps therefore add the generic hint to expand the
+   notification when the button is not visible. The phone can stay on the system
+   pairing screen the whole time; TelemetryCleaner does not need to be floating
+   or in split screen.
+   A rejected or expired code keeps the notification's input action for another
+   attempt; search timeouts and other failures offer a retry action. The success
+   notification returns to the app.
+3. Manual fallback: enter the 6-digit code in the pairing dialog. That path still
+   needs the system pairing dialog kept visible (split screen or a floating window).
+   In both paths the app performs SPAKE2 pairing over TLS 1.3 and stores its own
+   per-install RSA key.
 4. Pairing persists in adbd. Later connections use a legacy fixed TCP port
    when one is already active, or switch adbd to a free port in 40000–49999.
    The port can be set manually; blank means automatic.
@@ -34,9 +49,18 @@ third access method, without Shizuku, Root, a PC, or another device.
   Shizuku, usable Root, then falls back to local ADB for pairing.
 - Root probing is limited to a foreground process so a boot-time service does
   not trigger a root-manager prompt. A manually selected backend is persisted.
-- Settings orders the choices as Local ADB, Shizuku, Root. Before a backend is
-  ready, the home card exposes the other backends in the same order; when local
-  ADB needs pairing, its setup action replaces Retry.
+- The local ADB backend is Android 11+ only (Wireless debugging did not exist on
+  Android 9/10). On lower versions it is hidden from Settings and the home card,
+  refused by the session manager, and a saved ADB preference is ignored. Auto
+  selection then falls back to Shizuku (or an already usable Root session), and
+  a missing Shizuku leads to the existing Shizuku setup flow.
+- Settings orders the available choices as Local ADB, Shizuku, Root (without
+  Local ADB below Android 11). The home status card keeps the original
+  one-primary + one-alternative button row instead of wrapping three backends
+  into a second line: Shizuku and Root keep their upstream cross shortcuts, and
+  a selected Local ADB offers a Shizuku shortcut. All available backends remain
+  selectable in Settings. When local ADB needs pairing, its setup action
+  replaces Retry.
 
 ## Known limits
 
@@ -48,6 +72,17 @@ third access method, without Shizuku, Root, a PC, or another device.
   adbd and may conflict with such tools.
 - Some ROMs block protected components even for the shell user; Dhizuku or
   Root may still be required for them.
+- The pairing notification uses a high-importance, high-priority channel so the
+  system presents it as a heads-up notification, which is Android's default
+  expanded presentation with the input action visible. Android has no public API
+  to keep a notification permanently expanded in the shade: Do Not Disturb or a
+  user-disabled heads-up setting suppresses the popup, and the card remains
+  collapsed until the user expands it. The notification and dialog steps carry
+  the generic "expand the notification if the button is not visible" hint
+  instead of any vendor-specific instruction.
+- The pairing dialog itself is scrollable and keeps its actions in one row (Close
+  and manual Pair and connect); opening it while already connected no longer
+  dismisses it immediately, so the status and fixed-port field stay reachable.
 - The `app_process` helper runs from the installed TelemetryCleaner APK, so
   this fallback applies to the local ADB backend.
 

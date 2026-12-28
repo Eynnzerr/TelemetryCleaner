@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import com.eynnzerr.telemetrycleaner.data.isAdbWirelessSupported
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -16,6 +17,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/** Result of one pairing attempt with the system Wireless debugging pairing server. */
+internal enum class AdbPairOutcome { PAIRED, INVALID_CODE, NOT_FOUND, FAILED }
+
+/** Keeps only up to six digits from a pairing code typed in the dialog or a notification reply. */
+internal fun normalizeAdbPairingCode(raw: String): String = raw.filter(Char::isDigit).take(6)
+
+/**
+ * Recognizes the Java pairing client's code rejection messages (wrong or expired code).
+ * The client reports user-visible messages in Chinese, so classification stays narrow.
+ */
+internal fun isInvalidPairingCodeMessage(message: String?): Boolean {
+    val text = message ?: return false
+    return text.contains("配对码") && (text.contains("错误") || text.contains("过期"))
+}
 
 /**
  * Owns this phone's Wireless debugging pairing and ADB transport.
@@ -33,40 +49,64 @@ internal class AdbWirelessConnection(private val context: Context) {
     private var keys: AdbKeyMaterial? = null
 
     /** Android 11 introduced Wireless debugging. */
-    fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    fun isSupported(): Boolean = isAdbWirelessSupported(Build.VERSION.SDK_INT)
 
     /** Whether this install completed a pairing and still has its key. */
     fun isPaired(): Boolean = preferences.getBoolean(PAIRED, false) &&
         File(keyDirectory, "adbkey").isFile && File(keyDirectory, "adbkey.cert").isFile
 
-    /** Pairs with the system pairing server currently shown on this phone. */
-    suspend fun pair(code: String): Boolean = withContext(Dispatchers.IO) {
-        if (!isSupported()) return@withContext false
+    /**
+     * Pairs with the system pairing server currently shown on this phone.
+     *
+     * A non-null [port] is the pairing port already discovered by the notification service,
+     * dialed over loopback. Without it the pairing service is searched over mDNS.
+     */
+    suspend fun pair(code: String, port: Int? = null): AdbPairOutcome = withContext(Dispatchers.IO) {
+        if (!isSupported()) return@withContext AdbPairOutcome.FAILED
+        val normalizedCode = normalizeAdbPairingCode(code)
+        if (normalizedCode.length != 6) return@withContext AdbPairOutcome.INVALID_CODE
         mutex.withLock {
             runCatching {
                 val material = loadKeys()
-                val service = AdbMdns.findService(
-                    context = context,
-                    serviceType = AdbMdns.PAIRING_SERVICE,
-                    timeoutMillis = PAIR_DISCOVERY_TIMEOUT_MS,
-                    namePrefix = "adb-",
-                    localOnly = true,
-                ) ?: return@withLock false
-                Log.i(TAG, "pairing at ${service.host}:${service.port}")
+                val service = if (port != null) {
+                    AdbMdnsService(
+                        name = "notification",
+                        host = PAIRING_LOOPBACK,
+                        port = port,
+                        localDevice = true,
+                    )
+                } else {
+                    AdbMdns.findService(
+                        context = context,
+                        serviceType = AdbMdns.PAIRING_SERVICE,
+                        timeoutMillis = PAIR_DISCOVERY_TIMEOUT_MS,
+                        namePrefix = "adb-",
+                        localOnly = true,
+                    )
+                } ?: return@withLock AdbPairOutcome.NOT_FOUND
+                val host = if (port != null) PAIRING_LOOPBACK else service.host
+                Log.i(TAG, "pairing at $host:${service.port}")
                 val result = AdbPairClient.pair(
-                    service.host,
+                    host,
                     service.port,
-                    code,
+                    normalizedCode,
                     material.privateKey,
                     material.certPem,
                     material.publicKeyLine,
                 )
                 Log.i(TAG, "pair result ok=${result.ok}: ${result.message}")
-                if (result.ok) {
-                    preferences.edit().putBoolean(PAIRED, true).apply()
+                when {
+                    result.ok -> {
+                        preferences.edit().putBoolean(PAIRED, true).apply()
+                        AdbPairOutcome.PAIRED
+                    }
+                    isInvalidPairingCodeMessage(result.message) -> AdbPairOutcome.INVALID_CODE
+                    else -> AdbPairOutcome.FAILED
                 }
-                result.ok
-            }.getOrDefault(false)
+            }.getOrElse { failure ->
+                Log.w(TAG, "pairing failed", failure)
+                AdbPairOutcome.FAILED
+            }
         }
     }
 
@@ -352,6 +392,7 @@ internal class AdbWirelessConnection(private val context: Context) {
         const val PORT = "legacy_port"
         const val TLS_PORT = "tls_port"
         const val FIXED_PORT = "fixed_port"
+        const val PAIRING_LOOPBACK = "127.0.0.1"
         const val DEFAULT_LEGACY_PORT = 5555
         const val FREE_PORT_START = 40000
         const val FREE_PORT_RANGE = 10000

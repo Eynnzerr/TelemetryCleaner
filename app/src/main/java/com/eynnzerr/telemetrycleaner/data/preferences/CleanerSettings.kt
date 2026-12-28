@@ -14,6 +14,8 @@ import com.eynnzerr.telemetrycleaner.data.AndroidUser
 import com.eynnzerr.telemetrycleaner.data.PackageDirectory
 import com.eynnzerr.telemetrycleaner.data.PrivilegeBackend
 import com.eynnzerr.telemetrycleaner.data.ScanSnapshot
+import com.eynnzerr.telemetrycleaner.data.availablePrivilegeBackend
+import android.os.Build
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,6 +79,8 @@ internal enum class AutoCleanupStatus {
 internal class CleanerSettings(
     private val store: DataStore<Preferences>,
     private val logWarning: (String, Throwable) -> Unit = { message, failure -> Log.w(TAG, message, failure) },
+    /** Android API level used to hide backends that do not exist there; injectable for tests. */
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
 ) {
     /** Makes a cleanup submission wait for any in-flight settings write. */
     private val settingsAccess = Mutex()
@@ -141,7 +145,8 @@ internal class CleanerSettings(
     suspend fun readSavedPrivilegeBackend(): PrivilegeBackend? = settingsAccess.withLock {
         try {
             val name = store.data.first()[PRIVILEGE_BACKEND] ?: return@withLock null
-            PrivilegeBackend.entries.firstOrNull { it.name == name }
+            val backend = PrivilegeBackend.entries.firstOrNull { it.name == name } ?: return@withLock null
+            availablePrivilegeBackend(backend, sdkInt)
         } catch (failure: IOException) {
             logWarning("Unable to read the selected privilege backend", failure)
             null

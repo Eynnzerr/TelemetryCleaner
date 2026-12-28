@@ -4,6 +4,7 @@ package com.eynnzerr.telemetrycleaner.ui.settings
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -78,6 +79,7 @@ import com.eynnzerr.telemetrycleaner.data.DhizukuStatus
 import com.eynnzerr.telemetrycleaner.data.PrivilegeBackend
 import com.eynnzerr.telemetrycleaner.data.PrivilegeStatus
 import com.eynnzerr.telemetrycleaner.data.preferences.ThemePalette
+import com.eynnzerr.telemetrycleaner.data.privilegeBackendChoices
 import com.eynnzerr.telemetrycleaner.feature.cleaner.CleanerActivity
 import com.eynnzerr.telemetrycleaner.feature.cleaner.CleanerError
 import com.eynnzerr.telemetrycleaner.feature.cleaner.CleanerState
@@ -112,7 +114,8 @@ internal fun PrivilegeBackendSettings(
 ) {
     val enabled = state.activity == CleanerActivity.IDLE && state.connection.status != PrivilegeStatus.CONNECTING
     val showDhizuku = state.connection.backend == PrivilegeBackend.SHIZUKU
-    val backendOrder = listOf(PrivilegeBackend.ADB, PrivilegeBackend.SHIZUKU, PrivilegeBackend.ROOT)
+    // Android 9/10 have no Wireless debugging, so the local ADB backend is not offered there.
+    val backendOrder = privilegeBackendChoices(Build.VERSION.SDK_INT)
     SettingsGroup(stringResource(R.string.settings_privilege_backend)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
