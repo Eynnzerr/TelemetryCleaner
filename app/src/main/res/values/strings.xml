@@ -110,6 +110,7 @@
     <string name="adb_pairing_service_stop">Stop</string>
     <string name="adb_pairing_service_found_title">Pairing service found</string>
     <string name="adb_pairing_service_found_text">Tap “Enter pairing code” and enter the 6-digit code shown by Android</string>
+    <string name="adb_pairing_service_found_big_text">Enter the 6-digit code shown in the system pairing dialog, then tap “Enter pairing code” to send it here. After pairing the phone reconnects automatically, including after Wireless debugging is turned off, until the phone restarts.</string>
     <string name="adb_pairing_service_input_action">Enter pairing code</string>
     <string name="adb_pairing_service_working_title">Pairing…</string>
     <string name="adb_pairing_service_success_title">Local ADB paired</string>

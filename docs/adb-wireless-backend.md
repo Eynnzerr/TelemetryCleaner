@@ -13,7 +13,8 @@ third access method, without Shizuku, Root, a PC, or another device.
    **Pair device with pairing code**, pull down the notification shade and use
    **Enter pairing code** in the single TelemetryCleaner pairing notification,
    then send the 6-digit code. The prompt is one plain notification with one
-   `RemoteInput` action; tapping it makes SystemUI insert its inline text field
+   `RemoteInput` action and an expanded `BigTextStyle` view (the larger card
+   with the full explanation); tapping the action makes SystemUI insert its inline text field
    and send button in that same card. Android's public notification API has no
    persistent editable field: SystemUI owns the reply input and only reveals it
    after the reply action is tapped. Notification shades that keep actions on

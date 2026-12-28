@@ -109,6 +109,7 @@
     <string name="adb_pairing_service_stop">停止</string>
     <string name="adb_pairing_service_found_title">已发现配对服务</string>
     <string name="adb_pairing_service_found_text">点「输入配对码」，输入系统显示的 6 位配对码</string>
+    <string name="adb_pairing_service_found_big_text">输入系统配对窗口显示的 6 位配对码，点「输入配对码」后在通知内发送。配对成功后会自动连接；关闭无线调试后仍通过固定端口重连，直到手机重启。</string>
     <string name="adb_pairing_service_input_action">输入配对码</string>
     <string name="adb_pairing_service_working_title">正在配对…</string>
     <string name="adb_pairing_service_success_title">本机 ADB 配对成功</string>

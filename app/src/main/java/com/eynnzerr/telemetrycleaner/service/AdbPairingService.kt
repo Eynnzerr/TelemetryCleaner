@@ -297,11 +297,13 @@ class AdbPairingService : Service() {
         } else {
             getString(R.string.adb_pairing_service_found_text)
         }
+        val bigText = if (notice != 0) text else getString(R.string.adb_pairing_service_found_big_text)
         // One plain notification card with a single reply action (no conversation header and no
         // second "stop" action, so it never looks like two grouped notifications). Android's public
         // notification API has no persistent editable field: once the reply action is tapped,
         // SystemUI inserts its inline text field and send button in this card.
         return baseNotification(getString(R.string.adb_pairing_service_found_title), text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setOngoing(true)
             .addAction(inputAction)
             .build()
