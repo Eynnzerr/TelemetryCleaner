@@ -10,13 +10,16 @@ third access method, without Shizuku, Root, a PC, or another device.
    notification, opens the system Wireless debugging page, discovers
    `_adb-tls-pairing._tcp` over mDNS, and adds a notification action with a
    `RemoteInput` pairing-code field. Turn on Wireless debugging, tap
-   **Pair device with pairing code**, pull down the notification shade, tap
-   **Enter pairing code** in the TelemetryCleaner pairing notification, and send
-   the 6-digit code. Some notification shades keep action buttons collapsed; the
-   notification and dialog steps therefore add the generic hint to expand the
-   notification when the button is not visible. The phone can stay on the system
-   pairing screen the whole time; TelemetryCleaner does not need to be floating
-   or in split screen.
+   **Pair device with pairing code**, pull down the notification shade and use
+   **Enter pairing code** in the single TelemetryCleaner pairing notification,
+   then send the 6-digit code. The prompt is one plain notification with one
+   `RemoteInput` action; tapping it makes SystemUI insert its inline text field
+   and send button in that same card. Android's public notification API has no
+   persistent editable field: SystemUI owns the reply input and only reveals it
+   after the reply action is tapped. Notification shades that keep actions on
+   the collapsed card may require one expand gesture first (generic hint in the
+   dialog steps). The phone can stay on the system pairing screen the whole
+   time; TelemetryCleaner does not need to be floating or in split screen.
    A rejected or expired code keeps the notification's input action for another
    attempt; search timeouts and other failures offer a retry action. The success
    notification returns to the app.
@@ -72,14 +75,17 @@ third access method, without Shizuku, Root, a PC, or another device.
   adbd and may conflict with such tools.
 - Some ROMs block protected components even for the shell user; Dhizuku or
   Root may still be required for them.
-- The pairing notification uses a high-importance, high-priority channel so the
-  system presents it as a heads-up notification, which is Android's default
-  expanded presentation with the input action visible. Android has no public API
-  to keep a notification permanently expanded in the shade: Do Not Disturb or a
-  user-disabled heads-up setting suppresses the popup, and the card remains
-  collapsed until the user expands it. The notification and dialog steps carry
-  the generic "expand the notification if the button is not visible" hint
-  instead of any vendor-specific instruction.
+- The pairing prompt is a single plain notification on a high-importance,
+  high-priority channel with only one **Enter pairing code** action (no "stop"
+  action and no conversation/grouped layout, which would look like two stacked
+  notifications and add an extra expand step). Tapping that action is the
+  platform handoff to SystemUI's inline `RemoteInputView`; apps cannot pre-open
+  it or embed a live editable field in a notification. Android also has no
+  public API to force a fresh notification to stay expanded in the shade:
+  Do Not Disturb or a user-disabled heads-up setting suppresses the heads-up
+  popup, and a collapsed card exposes its action after expanding. The dialog
+  steps carry the generic "expand the notification if the button is not
+  visible" hint; no vendor-specific instructions or custom layouts are used.
 - The pairing dialog itself is scrollable and keeps its actions in one row (Close
   and manual Pair and connect); opening it while already connected no longer
   dismisses it immediately, so the status and fixed-port field stay reachable.

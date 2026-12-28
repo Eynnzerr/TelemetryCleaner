@@ -109,7 +109,7 @@
     <string name="adb_pairing_service_searching_text">Open Wireless debugging and tap “Pair device with pairing code”.</string>
     <string name="adb_pairing_service_stop">Stop</string>
     <string name="adb_pairing_service_found_title">Pairing service found</string>
-    <string name="adb_pairing_service_found_text">Tap “Enter pairing code” and enter the 6-digit code shown by Android; expand the notification if the button is not visible</string>
+    <string name="adb_pairing_service_found_text">Tap “Enter pairing code” and enter the 6-digit code shown by Android</string>
     <string name="adb_pairing_service_input_action">Enter pairing code</string>
     <string name="adb_pairing_service_working_title">Pairing…</string>
     <string name="adb_pairing_service_success_title">Local ADB paired</string>

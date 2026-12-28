@@ -108,7 +108,7 @@
     <string name="adb_pairing_service_searching_text">请打开无线调试，点「使用配对码配对设备」。</string>
     <string name="adb_pairing_service_stop">停止</string>
     <string name="adb_pairing_service_found_title">已发现配对服务</string>
-    <string name="adb_pairing_service_found_text">点「输入配对码」并输入系统显示的 6 位配对码；若没看到按钮，请展开通知</string>
+    <string name="adb_pairing_service_found_text">点「输入配对码」，输入系统显示的 6 位配对码</string>
     <string name="adb_pairing_service_input_action">输入配对码</string>
     <string name="adb_pairing_service_working_title">正在配对…</string>
     <string name="adb_pairing_service_success_title">本机 ADB 配对成功</string>
