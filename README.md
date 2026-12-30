@@ -89,6 +89,8 @@ ADB 启动的 Shizuku 以 shell 身份代理 Binder 调用。App 直接请求系
 
 本人只验证了 SystemHelper 和 OPPO 组件的卸载，小米、华为/荣耀、vivo/iQOO 及三星等由网友验证实测。其他厂商因缺少设备暂未验证，如决定卸载，请自行承担风险。
 
+补充（努比亚 / 中兴自有遥测）：努比亚 NX721J（Nebula AIOS 2.0.15 / Android 16）实测未预装表中全部运营商包（含 `cn.nubia.register`），但内置中兴自有遥测与云控组件 `com.zte.analytics`（UID 1000 系统埋点总线）、`com.zte.device.state`、`com.zte.zteconfigupdate`。`com.zte.analytics` 不建议整包卸载，可仅禁用其上传与云控子组件（PMS 原生记录，免 Root 重启保持），详见 [努比亚 NX721J 遥测与云控组件分析报告](docs/reports/nubia-telemetry-components.md)。
+
 各厂商社区实测机型与已知问题整理见 [机型实测与使用反馈](docs/user-feedback.md)。欢迎在 [Discussions](https://github.com/Eynnzerr/TelemetryCleaner/discussions) 分享机型实测结果、使用提问或功能讨论；如遇到 Bug 或有未收录的新组件包名线索，请在 [Issues](https://github.com/Eynnzerr/TelemetryCleaner/issues) 提交。反馈时请尽量附上机型、系统版本、包名和实际结果，便于复核。
 
 ## WIP
