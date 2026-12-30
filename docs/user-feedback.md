@@ -12,6 +12,7 @@
 | **三星（国行）** | One UI 7.0 / 8.5 可免 Root 卸载 `SystemHelper`（支持跨空间） | 已覆盖 S21、S24 Ultra、A54 等机型；One UI 9.0 / Android 17 在 v1.3 扫描触发 Watchdog 整机重启的问题**已于 v1.5 修复**（[#5](https://github.com/Eynnzerr/TelemetryCleaner/issues/5)） |
 | **vivo / iQOO** | 联通 `SystemHelper` 可免 Root 卸载；`com.vivo.devicereg` 纯 Shizuku 均被拦截，需 Root 或 v1.6「Dhizuku 增强」（已有 Android 11–17 / OriginOS 5–7 多机型免 Root 成功实测） | Root 实测卸载后通话录音正常；激活 Dhizuku 前需关闭应用分身/隐私空间并退出 vivo 账号（`com.bbk.account`），OriginOS 7 可在重启后经 USB ADB 激活（[#95](https://github.com/Eynnzerr/TelemetryCleaner/issues/95)、[#98](https://github.com/Eynnzerr/TelemetryCleaner/issues/98)）；v1.6 已有 1 例 Dhizuku 就绪但报 `REQUEST_DELETE_PACKAGES` 异常（[#7 评论](https://github.com/Eynnzerr/TelemetryCleaner/issues/7#issuecomment-7236680867)）；[vivo 报告](reports/vivo-telemetry-components.md) |
 | **摩托罗拉 / 联想** | 已拆包核实 `com.motorola.regservice`（移动 DM + 电信数据/短信自注册）并纳入内置清单；实测免 Root ADB 可停用，卸载待真机进一步验证 | 拆包确认其使用 `android.uid.phone` 且 `persistent=true`，并按 `ro.carrier` 触发（[#59](https://github.com/Eynnzerr/TelemetryCleaner/issues/59)） |
+| **努比亚 / 中兴** | NX721J（Nebula AIOS 2.0.15 / Android 16）未预装内置清单全部 19 个运营商包（含 `cn.nubia.register`）；内置中兴自有遥测三件套，其中 `com.zte.analytics` 为 UID 1000 系统埋点总线，不建议整包卸载 | 可按组件原生禁用上传/云控入口（写入 `package-restrictions.xml`，临时 Root 下禁用后重启免 Root 保持）；`10659401` 在该机属于天通卫星自注册（`com.android.tt`）且从未触发；[努比亚 NX721J 报告](reports/nubia-telemetry-components.md) |
 
 ## 小米 / REDMI
 
@@ -154,3 +155,11 @@
 > 补充：两份实机 APK（`2.0.001.0013` / `2.0.001.0027`）的静态拆包分析显示，该包声明 `sharedUserId="android.uid.phone"`（UID 1001）且 `android:persistent="true"`，内部同时集成两套模块：
 > - **中国移动 DM（`cn.richinfo.dm` + `com.dmyk.android.telephony`）**：在 `ro.carrier` 为 `cmcc` / `cbncn` 且非 CTA 模式时启动，连接 `https://a.fxltsbl.com`，具备应用列表、使用时长与启动次数（`UsageStatsManager`）、按应用流量（`NetworkStatsManager`）、定位、Wi-Fi、蓝牙及设备/SIM 标识采集能力，并含 `DexClassLoader` 动态加载 `patch.jar` 逻辑；
 > - **中国电信自注册（`com.motorola.ctdm`）**：在 `ro.carrier` 为 `ctcn`（或特定机型 `retcn`）时启动，经 `http://zzhc.vnet.cn` 上报双卡/设备/基站/5G JSON，并通过 `10659401` 发送二进制注册短信且实现 `CarrierMessagingService` 拦截回执短信。不含中国联通分支，普通 `retcn` 固件未命中对应运营商属性时默认不触发。
+
+## 努比亚 / 中兴
+
+| 机型 | 系统版本 | 发现组件 | 实测与线索说明 | 来源 |
+| --- | --- | --- | --- | --- |
+| 努比亚 NX721J（`CN_PQ83A01`） | Nebula AIOS 2.0.15 / Android 16 (`20260917.092859`) | 运营商三项均未预装；发现厂商自有 `com.zte.analytics`、`com.zte.device.state`、`com.zte.zteconfigupdate` | 内置 19 个运营商物理包在 u0/u999 均无；`com.zte.analytics`（UID 1000）本地库实锤采集页面级轨迹、基站 CI/TAC、分卡流量、支付/电商广播与热云归因；采用原生 `pm disable` 子组件方式切断上传并写入 `package-restrictions.xml`，临时 Root 场景下重启无需 Root 保持；`10659401` 核实为天通卫星自注册（`com.android.tt`），本机从未触发 | [努比亚 NX721J 报告](reports/nubia-telemetry-components.md) |
+
+> 注意：`com.zte.analytics` 为系统埋点总线（游戏空间等会绑定其 `DataCollectionService`），且与 OTA 客户端 `com.zte.zdm` 不同，**不建议直接整包卸载**；如需处置请参照上述报告按子组件禁用。
